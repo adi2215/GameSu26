@@ -641,6 +641,8 @@ namespace Adilet.EditorTools
             var bridgeCheckpoint = CreateMarker("Checkpoint_Bridge", root, new Vector3(0f, 0f, -6f), Quaternion.identity);
             CreateZone(root, "Zone_Shoot", new Vector3(0f, 1.5f, -6f), new Vector3(4.5f, 4f, 4f),
                 "ПКМ — выстрел в сторону курсора. Сбей красные мишени по краям моста", bridgeCheckpoint);
+            CreateZone(root, "Zone_Super", new Vector3(0f, 1.5f, 5f), new Vector3(4.5f, 4f, 3f),
+                "Зажми Q — Вела заряжает пушку. Отпусти — супер-лазер", null);
 
             var shootTargets = new Health[3];
             Vector3[] spots = { new(-13f, 0f, -3f), new(13f, 0f, 3f), new(-12f, 0f, 8f) };
@@ -835,7 +837,7 @@ namespace Adilet.EditorTools
 
             var health = root.AddComponent<Health>();
             SetEnum(health, "team", (int)Team.Enemy);
-            SetFloat(health, "maxHealth", 450f);
+            SetFloat(health, "maxHealth", 250f);
 
             // Тело: опора у земли (масштаб = сжатие/растяжение) → прозрачный желейный куб
             var pivot = new GameObject("BodyPivot").transform;

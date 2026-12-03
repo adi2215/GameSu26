@@ -11,6 +11,8 @@ namespace Adilet
     /// «держать» (Hold — его проглотил слизень) и подбросить (Launch — выплюнули),
     /// «прицепить» к движущейся платформе (AttachTo — лифт).
     /// Прокачка: ApplyUpgrade(PlayerUpgrade) — карточки дают бонусы к скорости, урону, здоровью и т.д.
+    /// Вела: если в визуале есть её Animator (AC_Vela) — бег/прыжок/выстрел анимируются, пули летят из дула (muzzle).
+    /// Супер-атака (VelaSuperLaser) управляет игроком через AttacksLocked / DashLocked / FacingLocked / MoveSpeedMultiplier.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     [RequireComponent(typeof(Health))]
@@ -60,6 +62,17 @@ namespace Adilet
         [Tooltip("Разлёт веера, если снарядов больше одного (карточка «Тройной залп»).")]
         [SerializeField] private float multiShotSpread = 12f;
 
+        [Header("Пушка Велы")]
+        [Tooltip("Дуло пушки: отсюда вылетают пули и лазер. Пусто — точка перед игроком.")]
+        [SerializeField] private Transform muzzle;
+        [SerializeField] private float muzzleFlashSize = 1.2f;
+        [SerializeField] private Color muzzleFlashColor = new(0.7f, 0.95f, 1f);
+
+        [Header("Анимации Велы (AC_Vela)")]
+        [Tooltip("Скорость бега в клипе Run (м/с, для модели масштаба 1) — подгоняет скорость анимации под реальный бег.")]
+        [SerializeField] private float animationRunSpeed = 2.66f;
+        [SerializeField] private float maxLocomotionScale = 2.4f;
+
         [Header("Прокачка")]
         [Tooltip("При старте применить карточки, взятые раньше в этом забеге (RunUpgrades) — для перехода между этажами.")]
         [SerializeField] private bool applyRunUpgradesOnStart = true;
@@ -88,6 +101,26 @@ namespace Adilet
         public bool IsDashing => _state == State.Dashing;
         public bool IsHeld => _state == State.Held;
         public bool IsRiding => _rideAnchor != null;
+
+        /// <summary>Свободен для нового действия (не бьёт, не в рывке, не оглушён, не едет на платформе).</summary>
+        public bool IsFree => _state == State.Normal && _rideAnchor == null;
+        public bool IsStunnedOrHelpless => _state is State.HitStun or State.Held or State.Launched or State.Dead;
+
+        /// <summary>Нельзя бить и стрелять (например, пока заряжается супер-атака).</summary>
+        public bool AttacksLocked { get; set; }
+        /// <summary>Нельзя делать рывок.</summary>
+        public bool DashLocked { get; set; }
+        /// <summary>Не разворачиваться по направлению бега (разворачивает кто-то другой — FaceDirection).</summary>
+        public bool FacingLocked { get; set; }
+        /// <summary>Множитель скорости бега (замедление при заряде и т.п.).</summary>
+        public float MoveSpeedMultiplier { get; set; } = 1f;
+
+        public Transform Muzzle => muzzle;
+        public Animator Animator => animator;
+
+        /// <summary>Точка вылета снарядов: дуло пушки или точка перед игроком.</summary>
+        public Vector3 MuzzlePosition =>
+            muzzle != null ? muzzle.position : transform.position + Vector3.up * 1.1f + transform.forward * 0.7f;
 
         /// <summary>Можно ли управлять игроком (выключается в диалогах и катсценах).</summary>
         public bool InputEnabled { get; set; } = true;
@@ -128,6 +161,8 @@ namespace Adilet
 
         private int _extraShots;
         private float _lifestealPerHit;
+        private float _ungroundedTime;
+        private float _animScale = 1f;
 
         private float _stunTimer;
         private float _invulnerabilityTimer;
@@ -141,7 +176,12 @@ namespace Adilet
         private static readonly int DashHash = Animator.StringToHash("Dash");
         private static readonly int HitHash = Animator.StringToHash("Hit");
         private static readonly int DeadHash = Animator.StringToHash("Dead");
+        private static readonly int LocoScaleHash = Animator.StringToHash("LocoScale");
+        private static readonly int GroundedHash = Animator.StringToHash("Grounded");
+        private static readonly int ShootHash = Animator.StringToHash("Shoot");
+        private static readonly int JumpHash = Animator.StringToHash("Jump");
         private bool _hasSpeed, _hasAttack, _hasDash, _hasHit, _hasDead;
+        private bool _hasLocoScale, _hasGrounded, _hasShoot, _hasJump;
 
         // =====================================================================
         // Жизненный цикл
@@ -154,7 +194,6 @@ namespace Adilet
 
             if (animator == null)
                 animator = GetComponentInChildren<Animator>();
-            CacheAnimatorParameters();
 
             if (visual != null)
             {
@@ -180,6 +219,13 @@ namespace Adilet
             _camera = Camera.main;
             if (cameraTransform == null && _camera != null)
                 cameraTransform = _camera.transform;
+
+            // Параметры аниматора — в Start: к этому моменту Animator модели уже инициализирован
+            CacheAnimatorParameters();
+
+            // Модель крупнее исходной — анимации бега подгоняются под её размер
+            if (animator != null)
+                _animScale = Mathf.Max(0.01f, animator.transform.lossyScale.y);
 
             if (applyRunUpgradesOnStart)
                 RunUpgrades.ApplyAll(this);
@@ -229,14 +275,14 @@ namespace Adilet
             TickTimers(dt);
 
             bool control = InputEnabled;
-            bool dashPressed = control && _dash.WasPressedThisFrame();
+            bool dashPressed = control && !DashLocked && _dash.WasPressedThisFrame();
 
-            if (control && _attack.WasPressedThisFrame())
+            if (control && !AttacksLocked && _attack.WasPressedThisFrame())
             {
                 _attackBufferTimer = inputBuffer;
                 _attackFromMouse = _attack.activeControl != null && _attack.activeControl.device is Mouse;
             }
-            if (!control)
+            if (!control || AttacksLocked)
                 _attackBufferTimer = 0f;
 
             // Едем на платформе (лифт): стоим на месте относительно неё
@@ -244,6 +290,7 @@ namespace Adilet
             {
                 SyncRide();
                 _planarVelocity = Vector3.zero;
+                _ungroundedTime = 0f;
                 UpdateAnimator(dt);
                 UpdateVisualPlaceholder(dt);
                 return;
@@ -277,11 +324,11 @@ namespace Adilet
                         break;
                     }
 
-                    if (control && _shoot.IsPressed() && _shotTimer <= 0f)
+                    if (control && !AttacksLocked && _shoot.IsPressed() && _shotTimer <= 0f)
                         Shoot();
 
-                    targetVelocity = wish * runSpeed;
-                    if (wish.sqrMagnitude > 0.0001f)
+                    targetVelocity = wish * (runSpeed * MoveSpeedMultiplier);
+                    if (!FacingLocked && wish.sqrMagnitude > 0.0001f)
                         RotateTowards(wish, dt);
                     break;
 
@@ -334,6 +381,7 @@ namespace Adilet
             _knockback = Vector3.MoveTowards(_knockback, Vector3.zero, knockbackDamping * dt);
 
             _controller.Move((_planarVelocity + _knockback + Vector3.up * _verticalVelocity) * dt);
+            _ungroundedTime = _controller.isGrounded ? 0f : _ungroundedTime + dt;
 
             if (_state == State.Launched)
             {
@@ -439,6 +487,8 @@ namespace Adilet
             _airTime = 0f;
             _landStun = landStun;
             _trailDustTimer = 0f;
+            if (_hasJump)
+                animator.SetTrigger(JumpHash);
 
             if (_planarVelocity.sqrMagnitude > 0.01f)
                 transform.rotation = Quaternion.LookRotation(-_planarVelocity.normalized);
@@ -621,6 +671,8 @@ namespace Adilet
 
             if (_hasAttack)
                 animator.SetTrigger(AttackHash);
+            else if (_hasShoot)
+                animator.SetTrigger(ShootHash); // у Велы нет удара — рывок пушкой из клипа выстрела
             PunchVisual(new Vector3(1.15f, 0.85f, 1.3f));
             PrepareSlash();
 
@@ -709,9 +761,13 @@ namespace Adilet
 
             bool fromMouse = _shoot.activeControl != null && _shoot.activeControl.device is Mouse;
             Vector3 direction = GetAttackDirection(fromMouse);
-            transform.rotation = Quaternion.LookRotation(direction);
 
-            Vector3 origin = transform.position + Vector3.up * 1.1f + direction * 0.7f;
+            // Дуло в локальных координатах до разворота — после разворота пуля вылетит из нового положения пушки
+            Vector3 muzzleLocal = muzzle != null
+                ? transform.InverseTransformPoint(muzzle.position)
+                : new Vector3(0f, 1.1f, 0.7f);
+            transform.rotation = Quaternion.LookRotation(direction);
+            Vector3 origin = transform.TransformPoint(muzzleLocal);
             int count = 1 + Mathf.Max(0, _extraShots);
             for (int i = 0; i < count; i++)
             {
@@ -723,8 +779,52 @@ namespace Adilet
             }
 
             ImpactVfx.Hit(origin, direction, shotColor, 4);
+            MuzzleFlash(origin, direction);
+            PlayShootAnimation();
             PunchVisual(new Vector3(0.92f, 1.05f, 0.85f));
             _planarVelocity -= direction * 1.5f; // лёгкая отдача
+        }
+
+        /// <summary>Вспышка у дула: маленькая четырёхконечная звезда и пятно света.</summary>
+        private void MuzzleFlash(Vector3 origin, Vector3 direction)
+        {
+            if (muzzleFlashSize <= 0f)
+                return;
+            Color hot = muzzleFlashColor * 3f;
+            GlowFx.Star(origin, muzzleFlashSize, hot, 0.12f, false, 45f, Random.Range(0f, 90f));
+            GlowFx.Glow(origin, muzzleFlashSize * 0.8f, muzzleFlashColor * 2f, 0.1f);
+        }
+
+        // =====================================================================
+        // Для супер-атаки и других «внешних» действий
+        // =====================================================================
+
+        /// <summary>Анимация выстрела (верх тела), если она есть у модели.</summary>
+        public void PlayShootAnimation()
+        {
+            if (_hasShoot)
+                animator.SetTrigger(ShootHash);
+        }
+
+        /// <summary>Куда целится игрок: к курсору мыши, иначе по стику/WASD, иначе вперёд.</summary>
+        public Vector3 GetAimDirection() => GetAttackDirection(true);
+
+        /// <summary>Повернуться к направлению не быстрее maxDegreesPerSecond.</summary>
+        public void FaceDirection(Vector3 direction, float maxDegreesPerSecond)
+        {
+            direction.y = 0f;
+            if (direction.sqrMagnitude < 0.0001f)
+                return;
+            Quaternion target = Quaternion.LookRotation(direction.normalized);
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, target, maxDegreesPerSecond * Time.deltaTime);
+        }
+
+        /// <summary>Толкнуть (отдача): скорость гаснет сама.</summary>
+        public void Push(Vector3 velocity)
+        {
+            velocity.y = 0f;
+            if (velocity.sqrMagnitude > _knockback.sqrMagnitude)
+                _knockback = velocity;
         }
 
         // =====================================================================
@@ -920,13 +1020,26 @@ namespace Adilet
                 else if (p.nameHash == DashHash) _hasDash = true;
                 else if (p.nameHash == HitHash) _hasHit = true;
                 else if (p.nameHash == DeadHash) _hasDead = true;
+                else if (p.nameHash == LocoScaleHash) _hasLocoScale = true;
+                else if (p.nameHash == GroundedHash) _hasGrounded = true;
+                else if (p.nameHash == ShootHash) _hasShoot = true;
+                else if (p.nameHash == JumpHash) _hasJump = true;
             }
         }
 
         private void UpdateAnimator(float dt)
         {
+            // Скорость в «размерах модели»: крупная Вела делает шаг длиннее
+            float speed = _planarVelocity.magnitude / _animScale;
             if (_hasSpeed)
-                animator.SetFloat(SpeedHash, _planarVelocity.magnitude, 0.05f, dt);
+                animator.SetFloat(SpeedHash, speed, 0.05f, dt);
+            if (_hasLocoScale)
+            {
+                float scale = speed > animationRunSpeed ? Mathf.Min(speed / animationRunSpeed, maxLocomotionScale) : 1f;
+                animator.SetFloat(LocoScaleHash, scale);
+            }
+            if (_hasGrounded)
+                animator.SetBool(GroundedHash, _state != State.Launched && _ungroundedTime < 0.15f);
         }
 
         private void PunchVisual(Vector3 scaleMultiplier)

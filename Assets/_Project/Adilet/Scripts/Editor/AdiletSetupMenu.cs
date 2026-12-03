@@ -102,7 +102,7 @@ namespace Adilet.EditorTools
             Selection.activeGameObject = arenaGo;
 
             Debug.Log("[Adilet] Сцена Adilet_BossTest готова — жми Play. " +
-                      "WASD бег, Space рывок, ЛКМ удар, ПКМ выстрел, СКМ вращать камеру, Z/X поворот, C сброс камеры, колесо зум, " +
+                      "WASD бег, Space рывок, ЛКМ удар, ПКМ выстрел, Q (зажать) супер-лазер, СКМ вращать камеру, Z/X поворот, C сброс камеры, колесо зум, " +
                       "F1 старт, F2 фаза, F3 убить босса, F4 бессмертие, R сброс.");
         }
 
@@ -912,6 +912,9 @@ namespace Adilet.EditorTools
                 position + Vector3.up - cameraRotation * Vector3.forward * cameraDistance, cameraRotation);
             camera.fieldOfView = 35f;
             EnablePostProcessing(camera);
+
+            // Главная героиня — Вела Исатая (если её префаб уже есть), плюс супер-атака
+            DressAsVela(player);
 
             return player;
         }

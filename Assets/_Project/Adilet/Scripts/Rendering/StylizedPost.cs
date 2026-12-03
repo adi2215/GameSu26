@@ -87,6 +87,25 @@ namespace Adilet
         [Tooltip("Цвет перехода.")]
         public ColorParameter fadeColor = new(Color.white, false, false, true);
 
+        [Header("Импакт-кадр (аниме)")]
+        [Tooltip("Картинка в два тона, как кадр удара в аниме: 0 = нет, 1 = полностью. Обычно включается на 2–4 кадра из ScreenFx.ImpactFrames.")]
+        public ClampedFloatParameter impactFrame = new(0f, 0f, 1f);
+
+        [Tooltip("Негатив: фон чёрный, герои и вспышки белые.")]
+        public BoolParameter impactInvert = new(false);
+
+        [Tooltip("Всё темнее этого — «чернила» (силуэты).")]
+        public ClampedFloatParameter impactLow = new(0.35f, 0f, 1f);
+
+        [Tooltip("Всё ярче этого — тоже «чернила» (вспышки, лазер), остальное — «бумага».")]
+        public ClampedFloatParameter impactHigh = new(0.93f, 0f, 1f);
+
+        [Tooltip("Радиальные линии скорости от центра удара.")]
+        public ClampedFloatParameter impactLines = new(0.7f, 0f, 1f);
+
+        [Tooltip("Центр линий скорости (0..1 экрана).")]
+        public Vector2Parameter impactCenter = new(new Vector2(0.5f, 0.5f));
+
         public bool IsActive() =>
             active && (pixelSize.value > 1
                        || targetHeight.value > 0
@@ -95,6 +114,7 @@ namespace Adilet
                        || (toneMode.value != ToneMode.Off && toneStrength.value > 0f)
                        || colorLevels.value >= 2
                        || radialBlur.value > 0f
-                       || rgbSplit.value > 0f);
+                       || rgbSplit.value > 0f
+                       || impactFrame.value > 0f);
     }
 }

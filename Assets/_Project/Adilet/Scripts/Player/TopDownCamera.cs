@@ -80,6 +80,8 @@ namespace Adilet
         private Vector3 _shotOffsetCurrent;
         private float _shotWeight;
         private float _returnTimer;
+        private static int _shotCounter;
+        private int _shotId;
 
         public Transform Target => target;
 
@@ -99,11 +101,12 @@ namespace Adilet
         /// focus — на что смотреть вместо игрока (null = игрок); focusOffset — сдвиг точки фокуса;
         /// sharpness — скорость перехода (меньше = плавнее).
         /// </summary>
-        public static void PlayShot(float pitch, float distance, float? yaw = null, float yawDrift = 0f, float fov = 0f,
+        /// Возвращает номер плана: ClearShot(id: номер) снимет только свой план, не чужой.
+        public static int PlayShot(float pitch, float distance, float? yaw = null, float yawDrift = 0f, float fov = 0f,
             Transform focus = null, Vector3 focusOffset = default, float sharpness = 1.5f)
         {
             if (_instance == null)
-                return;
+                return 0;
 
             var c = _instance;
             c._shotYaw = yaw ?? (c._shotActive ? c._shotYaw : c._currentYaw);
@@ -116,12 +119,16 @@ namespace Adilet
             c._shotFocusOffset = focusOffset;
             c._shotSharpness = Mathf.Max(0.1f, sharpness);
             c._returnTimer = 0f;
+            c._shotId = ++_shotCounter;
+            return c._shotId;
         }
 
-        /// <summary>Вернуть камеру игроку (плавно, с той же или заданной скоростью).</summary>
-        public static void ClearShot(float sharpness = 2f)
+        /// <summary>Вернуть камеру игроку (плавно). id = номер из PlayShot — снять только этот план.</summary>
+        public static void ClearShot(float sharpness = 2f, int id = 0)
         {
             if (_instance == null || !_instance._shotActive)
+                return;
+            if (id != 0 && id != _instance._shotId)
                 return;
 
             var c = _instance;
