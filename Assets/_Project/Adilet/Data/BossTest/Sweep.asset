@@ -1,0 +1,31 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 42441685f1a6ca540be36804dc75eee1, type: 3}
+  m_Name: Sweep
+  m_EditorClassIdentifier: 
+  minRange: 0
+  maxRange: 5
+  cooldown: 3
+  weight: 1
+  telegraphTime: 0.7
+  activeTime: 0.2
+  recoveryTime: 0.7
+  damage: 15
+  shape: 1
+  radius: 3
+  width: 7
+  length: 4.5
+  forwardOffset: 0.5
+  trackTargetDuringTelegraph: 1
+  telegraphTurnSpeed: 150
+  lungeDistance: 0
+  animatorTrigger: 
