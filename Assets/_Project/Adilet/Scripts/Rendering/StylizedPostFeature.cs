@@ -65,6 +65,12 @@ namespace Adilet
             private static readonly int PixelId = Shader.PropertyToID("_PixelParams");
             private static readonly int RadialId = Shader.PropertyToID("_RadialParams");
             private static readonly int SplitId = Shader.PropertyToID("_SplitParams");
+            private static readonly int ToneId = Shader.PropertyToID("_ToneParams");
+            private static readonly int Tone2Id = Shader.PropertyToID("_ToneParams2");
+            private static readonly int ToneColorId = Shader.PropertyToID("_ToneColor");
+            private static readonly int CrtId = Shader.PropertyToID("_CrtParams");
+            private static readonly int FadeId = Shader.PropertyToID("_FadeParams");
+            private static readonly int FadeColorId = Shader.PropertyToID("_FadeColor");
 
             private readonly Material _material;
 
@@ -102,11 +108,16 @@ namespace Adilet
                 float height = Mathf.Max(1, cameraData.cameraTargetDescriptor.height);
 
                 _material.SetVector(SizeId, new Vector4(width, height, 1f / width, 1f / height));
+                // Размер пикселя: из виртуального разрешения (как PS1) или задан напрямую
+                int pixelSize = settings.targetHeight.value > 0
+                    ? Mathf.Max(1, Mathf.RoundToInt(height / settings.targetHeight.value))
+                    : settings.pixelSize.value;
+
                 _material.SetVector(PixelId, new Vector4(
-                    settings.pixelSize.value,
+                    pixelSize,
                     settings.colorLevels.value,
                     settings.ditherStrength.value,
-                    0f));
+                    settings.pixelMask.value));
 
                 Vector2 center = settings.radialCenter.value;
                 _material.SetVector(RadialId, new Vector4(
@@ -120,6 +131,18 @@ namespace Adilet
                     Mathf.Cos(angle) * split / width,
                     Mathf.Sin(angle) * split / height,
                     0f, 0f));
+
+                _material.SetVector(ToneId, new Vector4(
+                    (float)settings.toneMode.value,
+                    settings.toneScale.value,
+                    settings.toneStrength.value,
+                    settings.toneThreshold.value));
+                _material.SetVector(Tone2Id, new Vector4(settings.toneEdgeMask.value, 0f, 0f, 0f));
+                _material.SetVector(CrtId, new Vector4(settings.scanlines.value, settings.ditherScale.value, 0f, 0f));
+                _material.SetVector(FadeId, new Vector4(settings.whiteFade.value, 0f, 0f, 0f));
+                _material.SetColor(FadeColorId, settings.fadeColor.value);
+                // SetColor сам переводит цвет в линейное пространство
+                _material.SetColor(ToneColorId, settings.toneColor.value);
 
                 // source привязывается к _BlitTexture автоматически
                 var blitParams = new RenderGraphUtils.BlitMaterialParameters(source, destination, _material, 0);

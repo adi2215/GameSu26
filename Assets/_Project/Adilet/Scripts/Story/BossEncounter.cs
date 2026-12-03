@@ -1,0 +1,178 @@
+using System.Collections;
+using UnityEngine;
+
+namespace Adilet
+{
+    /// <summary>
+    /// Появление босса: игрок входит в зону → ворота за спиной закрываются, всё дрожит,
+    /// на полу растёт тень, босс падает сверху. Приземление — максимум эффектов
+    /// (радиальный блюр, сплит, моушн-блюр, линза, вспышка), заголовок с именем, бой.
+    /// После победы — заголовок и открываются дальние ворота.
+    /// </summary>
+    [RequireComponent(typeof(BoxCollider))]
+    public class BossEncounter : MonoBehaviour
+    {
+        [SerializeField] private BossArena arena;
+        [SerializeField] private BossBrain boss;
+        [SerializeField] private TestPlayer player;
+        [SerializeField] private Gate entryGate;
+        [SerializeField] private Gate exitGate;
+        [Tooltip("Тень на полу, растущая перед падением (плоский объект).")]
+        [SerializeField] private Transform dropShadow;
+
+        [Header("Появление")]
+        [SerializeField] private string bossTitle = "СЛИЗЕНЬ";
+        [SerializeField] private string bossSubtitle = "Страж Врат";
+        [SerializeField] private float warningTime = 1.6f;
+        [SerializeField] private float dropHeight = 45f;
+        [SerializeField] private float dropDuration = 0.9f;
+        [SerializeField] private Color impactColor = new(0.6f, 0.95f, 1f);
+
+        [Header("Победа")]
+        [SerializeField] private string victoryTitle = "ЭТАЖ ПРОЙДЕН";
+        [SerializeField] private string victorySubtitle = "Путь наверх открыт";
+
+        private BoxCollider _zone;
+        private bool _started;
+
+        private void Awake()
+        {
+            _zone = GetComponent<BoxCollider>();
+            _zone.isTrigger = true;
+
+            if (boss != null)
+                boss.gameObject.SetActive(false);
+            if (dropShadow != null)
+                dropShadow.gameObject.SetActive(false);
+        }
+
+        private void OnEnable()
+        {
+            if (arena != null)
+                arena.Defeated += OnVictory;
+        }
+
+        private void OnDisable()
+        {
+            if (arena != null)
+                arena.Defeated -= OnVictory;
+        }
+
+        private void Update()
+        {
+            if (_started || player == null || boss == null)
+                return;
+
+            if (_zone.bounds.Contains(player.transform.position + Vector3.up * 0.5f))
+                StartCoroutine(Run());
+        }
+
+        private IEnumerator Run()
+        {
+            _started = true;
+            if (entryGate != null)
+                entryGate.Close();
+
+            player.InputEnabled = false;
+            GameHud.SetLetterbox(true);
+
+            Vector3 landing = boss.transform.position;
+
+            // Предупреждение: растущая тень, дрожь, пыль сыплется
+            if (dropShadow != null)
+            {
+                dropShadow.gameObject.SetActive(true);
+                dropShadow.position = landing + Vector3.up * 0.03f;
+            }
+
+            float time = 0f;
+            while (time < warningTime)
+            {
+                time += Time.deltaTime;
+                float k = Mathf.Clamp01(time / warningTime);
+                if (dropShadow != null)
+                {
+                    float size = Mathf.Lerp(0.5f, 7f, k * k);
+                    dropShadow.localScale = new Vector3(size, size, 1f);
+                }
+
+                TopDownCamera.Shake(1.2f * k * Time.deltaTime);
+                if (Random.value < 0.3f)
+                {
+                    Vector2 offset = Random.insideUnitCircle * 12f;
+                    ImpactVfx.Dust(landing + new Vector3(offset.x, 0f, offset.y), 0.5f, 1);
+                }
+                yield return null;
+            }
+
+            // Падение
+            boss.gameObject.SetActive(true);
+            boss.BeginFlight();
+            time = 0f;
+            while (time < dropDuration)
+            {
+                time += Time.deltaTime;
+                float k = Mathf.Clamp01(time / dropDuration);
+                boss.SetFlightPosition(landing + Vector3.up * (dropHeight * (1f - k * k)));
+                yield return null;
+            }
+            boss.SetFlightPosition(landing);
+            boss.EndFlight();
+
+            if (dropShadow != null)
+                dropShadow.gameObject.SetActive(false);
+
+            // Приземление — все эффекты сразу
+            ScreenFx.Pulse(radial: 0.3f, split: 16f, chromatic: 1f, motion: 1f, lens: -0.6f, white: 0.5f,
+                duration: 1.3f, worldCenter: landing);
+            HitFlashVolume.PulseAll(1f);
+            TopDownCamera.Shake(1f);
+            ImpactVfx.Ring(landing, 5f, 0.8f);
+            ImpactVfx.Ring(landing, 9f, 0.4f);
+            ImpactVfx.Dust(landing, 6f, 40);
+            ImpactVfx.Hit(landing + Vector3.up * 2f, Vector3.up, impactColor, 40);
+
+            var slime = boss.GetComponent<SlimeController>();
+            if (slime != null)
+                slime.OnLanded(1.8f);
+
+            Vector3 away = player.transform.position - landing;
+            away.y = 0f;
+            if (away.magnitude < 12f && away.sqrMagnitude > 0.01f)
+                player.Launch(away.normalized * 10f + Vector3.up * 6f, 0.3f);
+
+            yield return new WaitForSeconds(0.7f);
+            GameHud.ShowTitle(bossTitle, bossSubtitle, 3.5f);
+            if (slime != null)
+                slime.Roar();
+
+            yield return new WaitForSeconds(2.2f);
+            GameHud.SetLetterbox(false);
+            player.InputEnabled = true;
+
+            if (arena != null)
+            {
+                arena.AutoStart = true;
+                arena.StartFight();
+            }
+            else
+            {
+                boss.StartFight();
+            }
+        }
+
+        private void OnVictory()
+        {
+            StartCoroutine(VictoryRoutine());
+        }
+
+        private IEnumerator VictoryRoutine()
+        {
+            yield return new WaitForSeconds(1.2f);
+            ScreenFx.Pulse(radial: 0.15f, white: 0.6f, duration: 1.5f);
+            GameHud.ShowTitle(victoryTitle, victorySubtitle, 4f);
+            if (exitGate != null)
+                exitGate.Open();
+        }
+    }
+}
