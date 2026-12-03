@@ -5,9 +5,9 @@ namespace Adilet
 {
     /// <summary>
     /// Камера сверху-сбоку по диагонали (вид «с угла», как в изометрии) со свободным управлением:
-    ///   СКМ (зажать колесо) + мышь — вращать вокруг игрока (и наклон)
+    ///   СКМ (зажать колесо) + мышь влево/вправо — вращать камеру по кругу вокруг игрока
     ///   Alt + СКМ + мышь — сдвигать камеру
-    ///   Q / E — повернуть на 45°, колесо — зум, C — вернуть как было
+    ///   Z / X — повернуть на 45°, колесо — зум, C — вернуть как было (E занята взаимодействием)
     ///   Геймпад: правый стик — вращать, нажатие правого стика — сброс
     /// Камера плавно следует за целью и немного заглядывает вперёд по движению и к курсору.
     /// Тряска: TopDownCamera.Shake(0..1).
@@ -29,13 +29,15 @@ namespace Adilet
 
         [Header("Свободное управление")]
         [SerializeField] private float orbitSensitivity = 0.25f;   // градусов на пиксель мыши
+        [Tooltip("Разрешить мышью/стиком менять и наклон (вверх-вниз). Выключено — только по кругу.")]
+        [SerializeField] private bool allowPitchControl;
         [SerializeField] private float stickOrbitSpeed = 120f;     // градусов в секунду
         [SerializeField] private float minPitch = 15f;
         [SerializeField] private float maxPitch = 80f;
         [SerializeField] private float panSensitivity = 0.0025f;   // доля дистанции на пиксель мыши
         [SerializeField] private float maxPanDistance = 30f;
 
-        [Header("Поворот (Q / E)")]
+        [Header("Поворот (Z / X)")]
         [SerializeField] private float rotationStep = 45f;
         [SerializeField] private float rotationSharpness = 10f;
 
@@ -119,8 +121,8 @@ namespace Adilet
             _panModifier = TestInput.CreateButton("CameraPanModifier", "<Keyboard>/leftAlt", "<Keyboard>/rightAlt");
             _mouseDelta = TestInput.CreateValue("MouseDelta", "Vector2", "<Mouse>/delta");
             _stick = TestInput.CreateValue("StickOrbit", "Vector2", "<Gamepad>/rightStick");
-            _rotateLeft = TestInput.CreateButton("RotateLeft", "<Keyboard>/q", "<Gamepad>/leftShoulder");
-            _rotateRight = TestInput.CreateButton("RotateRight", "<Keyboard>/e");
+            _rotateLeft = TestInput.CreateButton("RotateLeft", "<Keyboard>/z", "<Gamepad>/leftShoulder");
+            _rotateRight = TestInput.CreateButton("RotateRight", "<Keyboard>/x");
             _zoom = TestInput.CreateValue("Zoom", "Axis", "<Mouse>/scroll/y");
             _reset = TestInput.CreateButton("ResetView", "<Keyboard>/c", "<Gamepad>/rightStickPress");
 
@@ -178,14 +180,16 @@ namespace Adilet
             if (orbiting)
             {
                 _targetYaw += mouseDelta.x * orbitSensitivity;
-                _targetPitch -= mouseDelta.y * orbitSensitivity;
+                if (allowPitchControl)
+                    _targetPitch -= mouseDelta.y * orbitSensitivity;
             }
 
             Vector2 stick = _stick.ReadValue<Vector2>();
             if (stick.sqrMagnitude > 0.01f)
             {
                 _targetYaw += stick.x * stickOrbitSpeed * unscaledDt;
-                _targetPitch -= stick.y * stickOrbitSpeed * 0.5f * unscaledDt;
+                if (allowPitchControl)
+                    _targetPitch -= stick.y * stickOrbitSpeed * 0.5f * unscaledDt;
             }
             _targetPitch = Mathf.Clamp(_targetPitch, minPitch, maxPitch);
 

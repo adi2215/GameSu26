@@ -245,7 +245,7 @@ namespace Adilet
             GUILayout.Space(6f);
             GUILayout.Label("WASD бег · ЛКМ удар · ПКМ выстрел · Space рывок", _labelStyle);
             GUILayout.Label("СКМ вращать · Alt+СКМ двигать камеру · C сброс", _labelStyle);
-            GUILayout.Label("Q/E поворот на 45° · колесо зум", _labelStyle);
+            GUILayout.Label("Z/X поворот на 45° · колесо зум", _labelStyle);
             GUILayout.Label("F1 старт · F2 фаза · F3 убить · F4 бессмертие · R сброс · F12 панель", _labelStyle);
 
             GUILayout.EndArea();
