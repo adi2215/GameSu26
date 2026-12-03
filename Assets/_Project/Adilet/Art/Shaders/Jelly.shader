@@ -14,7 +14,7 @@ Shader "Adilet/Jelly"
         _WobbleAmount ("Wobble", Range(0, 2)) = 0.3
         _WobbleSpeed ("Wobble Speed", Float) = 3
         _WobbleFrequency ("Wobble Frequency", Float) = 2.5
-        _SnapResolution ("Vertex Snap Resolution", Range(40, 720)) = 180
+        _SnapResolution ("Vertex Snap Resolution (0 = off)", Range(0, 720)) = 270
     }
 
     SubShader
@@ -53,7 +53,7 @@ Shader "Adilet/Jelly"
 
         float4 SnapClipPosition(float4 positionCS)
         {
-            if (positionCS.w <= 0.0001)
+            if (positionCS.w <= 0.0001 || _SnapResolution < 1.0)
                 return positionCS;
             float aspect = _ScreenParams.x / max(1.0, _ScreenParams.y);
             float2 grid = float2(_SnapResolution * aspect, _SnapResolution) * 0.5;

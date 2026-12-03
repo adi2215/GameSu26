@@ -96,7 +96,7 @@ Material:
     m_Ints: []
     m_Floats:
     - _AddPrecomputedVelocity: 0
-    - _AffineStrength: 1
+    - _AffineStrength: 0
     - _AlphaClip: 0
     - _AlphaToMask: 0
     - _AmbientStrength: 1
@@ -125,7 +125,7 @@ Material:
     - _ReceiveShadows: 1
     - _Smoothness: 0.15
     - _SmoothnessTextureChannel: 0
-    - _SnapResolution: 150
+    - _SnapResolution: 270
     - _SpecularHighlights: 1
     - _SrcBlend: 1
     - _SrcBlendAlpha: 1

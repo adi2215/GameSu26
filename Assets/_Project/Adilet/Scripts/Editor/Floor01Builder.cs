@@ -163,23 +163,23 @@ namespace Adilet.EditorTools
 
             return new WhiteMaterials
             {
-                Floor = PS1("M_F1_Floor", new Color(0.62f, 0.63f, 0.66f), tiles, 0.25f, 0.35f),
-                FloorDark = PS1("M_F1_FloorDark", new Color(0.36f, 0.37f, 0.4f), tiles, 0.25f, 0.35f),
-                Wall = Faded(PS1("M_F1_Wall", new Color(0.6f, 0.6f, 0.63f), bricks, 0.15f, 1f), 11f),
-                Pillar = Faded(PS1("M_F1_Pillar", new Color(0.66f, 0.66f, 0.69f), bricks, 0.3f, 1f), 11f),
-                Accent = PS1("M_F1_Accent", new Color(0.08f, 0.08f, 0.1f), null, 0.25f, 1f),
-                Chunk = PS1("M_F1_Chunk", new Color(0.55f, 0.56f, 0.6f), rock, 0.3f, 1f),
-                Glow = PS1("M_F1_Glow", Color.black, null, 0.25f, 1f, new Color(1.8f, 2f, 2.4f)),
-                GlowWarm = PS1("M_F1_GlowRed", Color.black, null, 0.25f, 1f, new Color(2.6f, 0.2f, 0.25f)),
-                DoorLeaf = Faded(PS1("M_F1_DoorLeaf", new Color(0.18f, 0.18f, 0.21f), panel, 0.25f, 1f), 11f),
-                DoorLight = PS1("M_F1_DoorLight", Color.black, null, 0.25f, 1f, new Color(2.2f, 2.2f, 2.3f)),
-                Robe = PS1("M_F1_Robe", new Color(0.3f, 0.3f, 0.34f), null, 0.25f, 1f),
-                RobeDark = PS1("M_F1_RobeDark", new Color(0.06f, 0.06f, 0.08f), null, 0.25f, 1f),
-                Lantern = PS1("M_F1_Lantern", Color.black, null, 0.25f, 1f, new Color(3f, 2.2f, 1.2f)),
-                Crystal = PS1("M_F1_Crystal", new Color(0.7f, 0.8f, 0.9f), null, 0.25f, 1f, new Color(0.4f, 1.2f, 1.8f)),
-                Pedestal = PS1("M_F1_Pedestal", new Color(0.4f, 0.4f, 0.44f), bricks, 0.4f, 1f),
-                Core = PS1("M_F1_SlimeCore", new Color(0.05f, 0.05f, 0.07f), null, 0.25f, 1f),
-                PlayerDark = PS1("M_F1_Player", new Color(0.16f, 0.16f, 0.2f), null, 0.25f, 1f),
+                Floor = PS1("M_F1_Floor", new Color(0.62f, 0.63f, 0.66f), tiles, 0.25f, 0f, snap: 0f),
+                FloorDark = PS1("M_F1_FloorDark", new Color(0.36f, 0.37f, 0.4f), tiles, 0.25f, 0f, snap: 0f),
+                Wall = Faded(PS1("M_F1_Wall", new Color(0.6f, 0.6f, 0.63f), bricks, 0.15f, 0f, snap: 0f), 11f),
+                Pillar = Faded(PS1("M_F1_Pillar", new Color(0.66f, 0.66f, 0.69f), bricks, 0.3f, 0f, snap: 0f), 11f),
+                Accent = PS1("M_F1_Accent", new Color(0.08f, 0.08f, 0.1f), null, 0.25f, 0f),
+                Chunk = PS1("M_F1_Chunk", new Color(0.55f, 0.56f, 0.6f), rock, 0.3f, 0f),
+                Glow = PS1("M_F1_Glow", Color.black, null, 0.25f, 0f, new Color(1.8f, 2f, 2.4f)),
+                GlowWarm = PS1("M_F1_GlowRed", Color.black, null, 0.25f, 0f, new Color(2.6f, 0.2f, 0.25f)),
+                DoorLeaf = Faded(PS1("M_F1_DoorLeaf", new Color(0.18f, 0.18f, 0.21f), panel, 0.25f, 0f, snap: 0f), 11f),
+                DoorLight = PS1("M_F1_DoorLight", Color.black, null, 0.25f, 0f, new Color(2.2f, 2.2f, 2.3f)),
+                Robe = PS1("M_F1_Robe", new Color(0.3f, 0.3f, 0.34f), null, 0.25f, 0f),
+                RobeDark = PS1("M_F1_RobeDark", new Color(0.06f, 0.06f, 0.08f), null, 0.25f, 0f),
+                Lantern = PS1("M_F1_Lantern", Color.black, null, 0.25f, 0f, new Color(3f, 2.2f, 1.2f)),
+                Crystal = PS1("M_F1_Crystal", new Color(0.7f, 0.8f, 0.9f), null, 0.25f, 0f, new Color(0.4f, 1.2f, 1.8f)),
+                Pedestal = PS1("M_F1_Pedestal", new Color(0.4f, 0.4f, 0.44f), bricks, 0.4f, 0f, snap: 0f),
+                Core = PS1("M_F1_SlimeCore", new Color(0.05f, 0.05f, 0.07f), null, 0.25f, 0f),
+                PlayerDark = PS1("M_F1_Player", new Color(0.16f, 0.16f, 0.2f), null, 0.25f, 0f),
                 Jelly = JellyMat("M_F1_Jelly", new Color(0.55f, 0.92f, 1f, 0.42f), 0.3f),
                 JellyBlob = JellyMat("M_F1_JellyBlob", new Color(0.55f, 0.92f, 1f, 0.6f), 0.7f),
                 Smoke = Soft("M_F1_Smoke", new Color(0.93f, 0.94f, 0.97f), false, false, 1.2f, 0.6f),
@@ -201,6 +201,7 @@ namespace Adilet.EditorTools
                 mat.SetColor("_InnerColor", new Color(color.r * 0.4f, color.g * 0.55f, color.b * 0.6f, 0.5f));
                 mat.SetColor("_RimColor", new Color(1.2f, 1.9f, 2.2f, 1f));
                 mat.SetFloat("_WobbleAmount", wobble);
+                mat.SetFloat("_SnapResolution", 270f);
                 mat.renderQueue = 3000;
             });
 
@@ -428,11 +429,9 @@ namespace Adilet.EditorTools
             var root = new GameObject("Exterior").transform;
 
             // Дорога над бездной и площадь перед вратами
-            CreateBlock(PrimitiveType.Cube, "Causeway", root, new Vector3(0f, -0.5f, -113f), new Vector3(9f, 1f, 54f), w.Floor, true);
-            CreateBlock(PrimitiveType.Cube, "CausewayStrip", root, new Vector3(0f, 0.01f, -113f), new Vector3(2.5f, 0.02f, 54f), w.FloorDark, false);
-            CreateBlock(PrimitiveType.Cube, "Plaza", root, new Vector3(0f, -0.5f, -73f), new Vector3(36f, 1f, 26f), w.Floor, true);
-            CreateBlock(PrimitiveType.Cube, "PlazaStrip", root, new Vector3(0f, 0.01f, -73f), new Vector3(4f, 0.02f, 26f), w.FloorDark, false);
-            CreateBlock(PrimitiveType.Cube, "PlazaGlowLine", root, new Vector3(0f, 0.03f, -73f), new Vector3(0.15f, 0.02f, 26f), w.Glow, false);
+            // Полы собраны из кусков встык: никаких плоскостей друг на друге — иначе мерцание
+            BuildSplitFloor(root, "Causeway", new Vector3(0f, 0f, -113f), new Vector2(9f, 54f), w.Floor, w.Glow);
+            BuildSplitFloor(root, "Plaza", new Vector3(0f, 0f, -73f), new Vector2(36f, 26f), w.Floor, w.Glow);
 
             // «Корни» под дорогой и площадью
             for (int i = 0; i < 36; i++)
@@ -530,7 +529,7 @@ namespace Adilet.EditorTools
             BuildDoorLeaf(rightHinge, -2.5f, -1f, w);
 
             // Свет, который «проливается» на площадь, когда врата открываются
-            var spill = CreateBlock(PrimitiveType.Cube, "LightSpill", root, new Vector3(0f, 0.02f, -7f), new Vector3(10f, 0.02f, 14f), w.DoorLight, false);
+            var spill = CreateBlock(PrimitiveType.Cube, "LightSpill", root, new Vector3(0f, 0.04f, -7f), new Vector3(10f, 0.06f, 14f), w.DoorLight, false);
 
             var door = root.gameObject.AddComponent<HeavyDoor>();
             SetObject(door, "leftHinge", leftHinge);
@@ -564,9 +563,7 @@ namespace Adilet.EditorTools
             var root = new GameObject("Interior").transform;
 
             // --- Длинный зал входа (z -60 .. -30)
-            CreateBlock(PrimitiveType.Cube, "Hall_Floor", root, new Vector3(0f, -0.5f, -45f), new Vector3(16f, 1f, 30f), w.Floor, true);
-            CreateBlock(PrimitiveType.Cube, "Hall_Strip", root, new Vector3(0f, 0.01f, -45f), new Vector3(3f, 0.02f, 30f), w.FloorDark, false);
-            CreateBlock(PrimitiveType.Cube, "Hall_Glow", root, new Vector3(0f, 0.03f, -45f), new Vector3(0.15f, 0.02f, 28f), w.Glow, false);
+            BuildSplitFloor(root, "Hall", new Vector3(0f, 0f, -45.5f), new Vector2(16f, 29f), w.Floor, w.Glow);
             for (int i = 0; i < 4; i++)
             {
                 float z = -56f + i * 7f;
@@ -585,7 +582,13 @@ namespace Adilet.EditorTools
 
             // --- Зал кристаллов (z -31 .. -9)
             CreateBlock(PrimitiveType.Cube, "Melee_Floor", root, new Vector3(0f, -0.5f, -20f), new Vector3(22f, 1f, 22f), w.Floor, true);
-            CreateBlock(PrimitiveType.Cylinder, "Melee_Inlay", root, new Vector3(0f, 0.01f, -20f), new Vector3(14f, 0.01f, 14f), w.FloorDark, false);
+            for (int i = 0; i < 12; i++)
+            {
+                float angle = i * Mathf.PI * 2f / 12f;
+                var mark = CreateBlock(PrimitiveType.Cube, "MeleeMark_" + i, root, new Vector3(0f, 0.04f, -20f) + Dir(angle) * 7f,
+                    new Vector3(0.12f, 0.08f, 1.6f), w.Glow, false);
+                mark.transform.rotation = Quaternion.Euler(0f, angle * Mathf.Rad2Deg + 90f, 0f);
+            }
             var meleeCheckpoint = CreateMarker("Checkpoint_Melee", root, new Vector3(0f, 0f, -29f), Quaternion.identity);
             CreateZone(root, "Zone_Attack", new Vector3(0f, 1.5f, -29f), new Vector3(22f, 4f, 4f),
                 "ЛКМ — удар в сторону курсора. Разбей кристаллы", meleeCheckpoint);
@@ -604,8 +607,8 @@ namespace Adilet.EditorTools
             SetString(meleeGateLogic, "clearedHint", "Путь открыт. Дальше — мост");
 
             // --- Мост и мишени для стрельбы (z -9 .. 11)
-            CreateBlock(PrimitiveType.Cube, "Bridge", root, new Vector3(0f, -0.5f, 2f), new Vector3(4.5f, 1f, 22f), w.Floor, true);
-            CreateBlock(PrimitiveType.Cube, "Bridge_Glow", root, new Vector3(0f, 0.03f, 2f), new Vector3(0.15f, 0.02f, 22f), w.Glow, false);
+            // Мост на 2 см ниже: его конец уходит под пол зала Стража без мерцания
+            BuildSplitFloor(root, "Bridge", new Vector3(0f, 0f, 1.8f), new Vector2(4.5f, 21.6f), w.Floor, w.Glow, -0.02f);
             var bridgeCheckpoint = CreateMarker("Checkpoint_Bridge", root, new Vector3(0f, 0f, -6f), Quaternion.identity);
             CreateZone(root, "Zone_Shoot", new Vector3(0f, 1.5f, -6f), new Vector3(4.5f, 4f, 4f),
                 "ПКМ — выстрел в сторону курсора. Сбей красные мишени по краям моста", bridgeCheckpoint);
@@ -634,14 +637,12 @@ namespace Adilet.EditorTools
             var hallFloor = CreateBlock(PrimitiveType.Cylinder, "Floor", hall, new Vector3(0f, -0.5f, 0f),
                 new Vector3(BossHallRadius * 2f, 0.5f, BossHallRadius * 2f), w.Floor, false);
             hallFloor.AddComponent<MeshCollider>().sharedMesh = hallFloor.GetComponent<MeshFilter>().sharedMesh;
-            CreateBlock(PrimitiveType.Cylinder, "Inlay", hall, new Vector3(0f, 0.005f, 0f), new Vector3(30f, 0.005f, 30f), w.FloorDark, false);
-            CreateBlock(PrimitiveType.Cylinder, "Core", hall, new Vector3(0f, 0.012f, 0f), new Vector3(9f, 0.005f, 9f), w.Floor, false);
 
             for (int i = 0; i < 24; i++)
             {
                 float angle = i * Mathf.PI * 2f / 24f;
-                var line = CreateBlock(PrimitiveType.Cube, "GlowRing_" + i, hall, Dir(angle) * 15f + Vector3.up * 0.02f,
-                    new Vector3(0.12f, 0.03f, 3.4f), w.Glow, false);
+                var line = CreateBlock(PrimitiveType.Cube, "GlowRing_" + i, hall, Dir(angle) * 15f + Vector3.up * 0.04f,
+                    new Vector3(0.12f, 0.08f, 3.4f), w.Glow, false);
                 line.transform.localRotation = Quaternion.Euler(0f, angle * Mathf.Rad2Deg + 90f, 0f);
             }
 
@@ -676,12 +677,26 @@ namespace Adilet.EditorTools
 
             // Выход наверх (откроется после победы)
             refs.ExitGate = BuildGate(root, "Gate_Exit", BossHallCenter + new Vector3(0f, 3f, BossHallRadius + 0.2f), w);
-            CreateBlock(PrimitiveType.Cube, "LiftPlatform", root, BossHallCenter + new Vector3(0f, -0.5f, BossHallRadius + 5f),
+            CreateBlock(PrimitiveType.Cube, "LiftPlatform", root, BossHallCenter + new Vector3(0f, -0.52f, BossHallRadius + 4.1f),
                 new Vector3(7f, 1f, 9f), w.FloorDark, true);
-            CreateBlock(PrimitiveType.Cube, "LiftGlow", root, BossHallCenter + new Vector3(0f, 0.03f, BossHallRadius + 5f),
-                new Vector3(5f, 0.02f, 7f), w.DoorLight, false);
+            CreateBlock(PrimitiveType.Cube, "LiftGlow", root, BossHallCenter + new Vector3(0f, 0.04f, BossHallRadius + 5f),
+                new Vector3(5f, 0.06f, 7f), w.DoorLight, false);
 
             return refs;
+        }
+
+        /// <summary>Пол из двух половин и светящейся полосы между ними — всё встык, верх на высоте topY.</summary>
+        private static void BuildSplitFloor(Transform parent, string name, Vector3 center, Vector2 size,
+            Material floor, Material glow, float topY = 0f)
+        {
+            const float glowWidth = 0.16f;
+            float half = (size.x - glowWidth) * 0.5f;
+            float y = topY - 0.5f;
+            float offset = (glowWidth + half) * 0.5f;
+
+            CreateBlock(PrimitiveType.Cube, name + "_L", parent, new Vector3(center.x - offset, y, center.z), new Vector3(half, 1f, size.y), floor, true);
+            CreateBlock(PrimitiveType.Cube, name + "_R", parent, new Vector3(center.x + offset, y, center.z), new Vector3(half, 1f, size.y), floor, true);
+            CreateBlock(PrimitiveType.Cube, name + "_Glow", parent, new Vector3(center.x, y, center.z), new Vector3(glowWidth, 1f, size.y), glow, true);
         }
 
         private static void CreateZone(Transform parent, string name, Vector3 center, Vector3 size, string hint, Transform checkpoint)
@@ -918,7 +933,7 @@ namespace Adilet.EditorTools
             motionBlur.intensity.Override(0.15f);
             motionBlur.clamp.Override(0.04f);
 
-            profile.Add<ChromaticAberration>().intensity.Override(0.15f);
+            profile.Add<ChromaticAberration>().intensity.Override(0.1f);
 
             var vignette = profile.Add<Vignette>();
             vignette.intensity.Override(0.25f);
@@ -934,12 +949,12 @@ namespace Adilet.EditorTools
             stylized.ditherScale.Override(1);
             stylized.toneMode.Override(ToneMode.Crosshatch);
             stylized.toneScale.Override(4f);
-            stylized.toneStrength.Override(0.45f);
-            stylized.toneThreshold.Override(0.3f);
+            stylized.toneStrength.Override(0.4f);
+            stylized.toneThreshold.Override(0.15f);
             stylized.toneEdgeMask.Override(0.2f);
             stylized.toneColor.Override(new Color(0.12f, 0.12f, 0.15f));
             stylized.scanlines.Override(0.1f);
-            stylized.rgbSplit.Override(1.2f);
+            stylized.rgbSplit.Override(0f); // сплит только вспышками при ударах
         }
 
         // =====================================================================

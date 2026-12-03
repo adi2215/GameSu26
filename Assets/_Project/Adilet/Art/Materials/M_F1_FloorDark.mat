@@ -29,12 +29,12 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _AffineStrength: 0.35
+    - _AffineStrength: 0
     - _AmbientStrength: 1
     - _CameraFadeDistance: 0
     - _CameraFadeRange: 3
     - _LightSteps: 0
-    - _SnapResolution: 150
+    - _SnapResolution: 0
     - _WorldUV: 1
     - _WorldUVScale: 0.25
     m_Colors:

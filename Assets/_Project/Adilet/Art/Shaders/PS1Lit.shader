@@ -12,8 +12,8 @@ Shader "Adilet/PS1 Lit"
         _BaseMap ("Texture", 2D) = "white" {}
         _BaseColor ("Color", Color) = (1, 1, 1, 1)
         [HDR] _EmissionColor ("Emission", Color) = (0, 0, 0, 0)
-        _SnapResolution ("Vertex Snap Resolution (lower = more wobble)", Range(40, 720)) = 160
-        _AffineStrength ("Affine Texture Warp", Range(0, 1)) = 1
+        _SnapResolution ("Vertex Snap Resolution (0 = off, lower = more wobble)", Range(0, 720)) = 270
+        _AffineStrength ("Affine Texture Warp", Range(0, 1)) = 0
         [ToggleUI] _WorldUV ("World Space UV", Float) = 1
         _WorldUVScale ("World UV Scale (repeats per meter)", Float) = 0.25
         _AmbientStrength ("Ambient Strength", Range(0, 2)) = 1
@@ -71,7 +71,7 @@ Shader "Adilet/PS1 Lit"
         // Привязка вершины к грубой экранной сетке
         float4 SnapClipPosition(float4 positionCS)
         {
-            if (positionCS.w <= 0.0001)
+            if (positionCS.w <= 0.0001 || _SnapResolution < 1.0)
                 return positionCS;
 
             float aspect = _ScreenParams.x / max(1.0, _ScreenParams.y);

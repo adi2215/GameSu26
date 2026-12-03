@@ -102,7 +102,7 @@ namespace Adilet.EditorTools
             Selection.activeGameObject = arenaGo;
 
             Debug.Log("[Adilet] Сцена Adilet_BossTest готова — жми Play. " +
-                      "WASD бег, Space рывок, ЛКМ удар к курсору, ПКМ вращать камеру, СКМ двигать, C сброс камеры, колесо зум, " +
+                      "WASD бег, Space рывок, ЛКМ удар, ПКМ выстрел, СКМ вращать камеру, Z/X поворот, C сброс камеры, колесо зум, " +
                       "F1 старт, F2 фаза, F3 убить босса, F4 бессмертие, R сброс.");
         }
 
@@ -154,19 +154,19 @@ namespace Adilet.EditorTools
 
             return new Materials
             {
-                Floor = PS1("M_Floor", new Color(0.17f, 0.18f, 0.23f), tiles, 0.25f, 0.35f),
-                FloorInlay = PS1("M_Floor_Inlay", new Color(0.11f, 0.115f, 0.15f), tiles, 0.25f, 0.35f),
-                Pillar = PS1("M_Pillar", new Color(0.22f, 0.23f, 0.29f), bricks, 0.35f, 1f),
-                Rock = PS1("M_Rock", new Color(0.14f, 0.14f, 0.18f), rock, 0.3f, 1f),
-                Monolith = PS1("M_Monolith", new Color(0.12f, 0.13f, 0.17f), bricks, 0.08f, 1f),
-                Ring = PS1("M_Ring", new Color(0.16f, 0.17f, 0.22f), panel, 0.3f, 1f),
-                Glow = PS1("M_Glow_Red", Color.black, null, 0.25f, 1f, new Color(2.6f, 0.12f, 0.16f)),
+                Floor = PS1("M_Floor", new Color(0.17f, 0.18f, 0.23f), tiles, 0.25f, 0f, snap: 0f),
+                FloorInlay = PS1("M_Floor_Inlay", new Color(0.11f, 0.115f, 0.15f), tiles, 0.25f, 0f, snap: 0f),
+                Pillar = PS1("M_Pillar", new Color(0.22f, 0.23f, 0.29f), bricks, 0.35f, 0f, snap: 0f),
+                Rock = PS1("M_Rock", new Color(0.14f, 0.14f, 0.18f), rock, 0.3f, 0f),
+                Monolith = PS1("M_Monolith", new Color(0.12f, 0.13f, 0.17f), bricks, 0.08f, 0f, snap: 0f),
+                Ring = PS1("M_Ring", new Color(0.16f, 0.17f, 0.22f), panel, 0.3f, 0f),
+                Glow = PS1("M_Glow_Red", Color.black, null, 0.25f, 0f, new Color(2.6f, 0.12f, 0.16f)),
 
-                Boss = PS1("M_Boss_Stone", new Color(0.42f, 0.41f, 0.46f), rock, 0.5f, 1f),
-                BossGlow = PS1("M_Boss_Glow", Color.black, null, 0.25f, 1f, new Color(3.2f, 0.25f, 0.3f)),
-                Player = PS1("M_Player", new Color(0.95f, 0.94f, 0.97f), null, 0.25f, 1f),
-                PlayerGlow = PS1("M_Player_Glow", Color.black, null, 0.25f, 1f, new Color(1.6f, 2f, 2.4f)),
-                Dummy = PS1("M_Dummy", new Color(0.55f, 0.46f, 0.38f), panel, 0.5f, 1f),
+                Boss = PS1("M_Boss_Stone", new Color(0.42f, 0.41f, 0.46f), rock, 0.5f, 0f),
+                BossGlow = PS1("M_Boss_Glow", Color.black, null, 0.25f, 0f, new Color(3.2f, 0.25f, 0.3f)),
+                Player = PS1("M_Player", new Color(0.95f, 0.94f, 0.97f), null, 0.25f, 0f),
+                PlayerGlow = PS1("M_Player_Glow", Color.black, null, 0.25f, 0f, new Color(1.6f, 2f, 2.4f)),
+                Dummy = PS1("M_Dummy", new Color(0.55f, 0.46f, 0.38f), panel, 0.5f, 0f),
 
                 TelegraphOuter = Unlit("M_Telegraph_Outer", new Color(0.5f, 0.02f, 0.05f)),
                 TelegraphFill = Unlit("M_Telegraph_Fill", new Color(3f, 0.25f, 0.3f)),
@@ -183,7 +183,7 @@ namespace Adilet.EditorTools
 
         /// <summary>Материал на PS1-шейдере: дрожание вершин, «плывущие» текстуры, свет по вершинам.</summary>
         private static Material PS1(string name, Color color, Texture2D texture, float worldUVScale, float affine,
-            Color emission = default)
+            Color emission = default, float snap = 270f)
         {
             return GetMaterial(name, PS1Shader, mat =>
             {
@@ -193,7 +193,8 @@ namespace Adilet.EditorTools
                 mat.SetFloat("_WorldUV", 1f);
                 mat.SetFloat("_WorldUVScale", worldUVScale);
                 mat.SetFloat("_AffineStrength", affine);
-                mat.SetFloat("_SnapResolution", 150f);
+                // Дрожание вершин в пределах виртуального пикселя (270 строк); 0 = выключено (большие полы и стены)
+                mat.SetFloat("_SnapResolution", snap);
                 mat.SetFloat("_AmbientStrength", 1f);
             });
         }
@@ -393,14 +394,12 @@ namespace Adilet.EditorTools
             floor.AddComponent<MeshCollider>().sharedMesh = floor.GetComponent<MeshFilter>().sharedMesh;
 
             // Узор пола: тёмное кольцо-вставка и светящиеся линии
-            CreateBlock(PrimitiveType.Cylinder, "Inlay", root, new Vector3(0f, 0.005f, 0f), new Vector3(24f, 0.005f, 24f), m.FloorInlay, false);
-            CreateBlock(PrimitiveType.Cylinder, "Core", root, new Vector3(0f, 0.012f, 0f), new Vector3(8f, 0.005f, 8f), m.Floor, false);
 
             for (int i = 0; i < 24; i++)
             {
                 float angle = i * Mathf.PI * 2f / 24f;
                 var line = CreateBlock(PrimitiveType.Cube, "GlowRing_" + i, root,
-                    Dir(angle) * 12f + Vector3.up * 0.02f, new Vector3(0.12f, 0.03f, 2.6f), m.Glow, false);
+                    Dir(angle) * 12f + Vector3.up * 0.04f, new Vector3(0.12f, 0.08f, 2.6f), m.Glow, false);
                 line.transform.rotation = Quaternion.Euler(0f, angle * Mathf.Rad2Deg + 90f, 0f);
             }
 
@@ -408,7 +407,7 @@ namespace Adilet.EditorTools
             {
                 float angle = (i + 0.5f) * Mathf.PI * 2f / 6f;
                 var line = CreateBlock(PrimitiveType.Cube, "GlowLine_" + i, root,
-                    Dir(angle) * 7.5f + Vector3.up * 0.02f, new Vector3(0.1f, 0.03f, 7f), m.Glow, false);
+                    Dir(angle) * 7.5f + Vector3.up * 0.04f, new Vector3(0.1f, 0.08f, 7f), m.Glow, false);
                 line.transform.rotation = Quaternion.Euler(0f, angle * Mathf.Rad2Deg, 0f);
             }
 
@@ -416,7 +415,7 @@ namespace Adilet.EditorTools
             {
                 float angle = i * Mathf.PI * 2f / 16f;
                 var rune = CreateBlock(PrimitiveType.Cube, "Rune_" + i, root,
-                    Dir(angle) * 19.5f + Vector3.up * 0.02f, new Vector3(0.4f, 0.03f, 1.3f), m.Glow, false);
+                    Dir(angle) * 19.5f + Vector3.up * 0.04f, new Vector3(0.4f, 0.08f, 1.3f), m.Glow, false);
                 rune.transform.rotation = Quaternion.Euler(0f, angle * Mathf.Rad2Deg, 0f);
             }
 
@@ -1156,13 +1155,13 @@ namespace Adilet.EditorTools
             stylized.toneMode.Override(ToneMode.Crosshatch);
             stylized.toneScale.Override(4f);
             stylized.toneStrength.Override(0.5f);
-            stylized.toneThreshold.Override(0.22f);
+            stylized.toneThreshold.Override(0.18f);
             stylized.toneEdgeMask.Override(0.2f);
             stylized.toneColor.Override(new Color(0.04f, 0.04f, 0.09f));
             stylized.scanlines.Override(0.12f);
             stylized.radialBlur.Override(0f);
             stylized.radialSamples.Override(8);
-            stylized.rgbSplit.Override(1.5f);
+            stylized.rgbSplit.Override(0f); // сплит только вспышками при ударах
             stylized.rgbSplitAngle.Override(0f);
         }
 
