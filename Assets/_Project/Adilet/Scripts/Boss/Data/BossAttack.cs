@@ -62,8 +62,10 @@ namespace Adilet
         // ---- Точки расширения для особых атак ----
 
         public virtual void OnTelegraphStart(BossBrain boss) { }
+        public virtual void OnTelegraphTick(BossBrain boss, float progress) { }
         public virtual void OnActiveStart(BossBrain boss) { }
         public virtual void OnActiveTick(BossBrain boss, float progress) { }
+        public virtual void OnRecoveryTick(BossBrain boss, float progress) { }
         public virtual void OnEnd(BossBrain boss) { }
     }
 }

@@ -5,35 +5,69 @@ using UnityEngine.InputSystem;
 namespace Adilet
 {
     /// <summary>
-    /// Болванка игрока для тестов боссов: бег, один удар через Hitbox,
-    /// получение урона (оглушение, отброс, неуязвимость), смерть и сброс.
-    /// Animator необязателен: если его нет, «анимации» делаются масштабом Visual.
+    /// Болванка игрока: быстрый бег, рывок с неуязвимостью, удар к курсору (ЛКМ),
+    /// выстрел к курсору (ПКМ), хит-стоп и тряска камеры.
+    /// Сюжетные состояния: управление можно выключить (InputEnabled), игрока можно
+    /// «держать» (Hold — его проглотил слизень) и подбросить (Launch — выплюнули).
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     [RequireComponent(typeof(Health))]
     public class TestPlayer : MonoBehaviour
     {
-        private enum State { Normal, Attacking, HitStun, Dead }
+        private enum State { Normal, Attacking, Dashing, HitStun, Held, Launched, Dead }
+        private enum AttackPhase { None, Windup, Active, Recovery }
 
         [Header("Движение")]
-        [SerializeField] private float runSpeed = 6f;
-        [SerializeField] private float sprintSpeed = 9f;
-        [SerializeField] private float turnSpeed = 720f;   // градусов в секунду
-        [SerializeField] private float gravity = -25f;
+        [SerializeField] private float runSpeed = 8.5f;
+        [SerializeField] private float acceleration = 70f;
+        [SerializeField] private float deceleration = 90f;
+        [SerializeField] private float turnSpeed = 1440f;
+        [SerializeField] private float gravity = -30f;
 
-        [Header("Атака")]
+        [Header("Рывок (Space / Shift)")]
+        [SerializeField] private float dashDistance = 5f;
+        [SerializeField] private float dashDuration = 0.16f;
+        [SerializeField] private float dashCooldown = 0.4f;
+        [SerializeField] private bool dashInvulnerable = true;
+        [SerializeField] private TrailRenderer dashTrail;
+
+        [Header("Удар (ЛКМ)")]
         [SerializeField] private Hitbox hitbox;
         [SerializeField] private float attackDamage = 10f;
-        [SerializeField] private float attackWindup = 0.1f;   // замах
-        [SerializeField] private float attackActive = 0.15f;  // хитбокс включён
-        [SerializeField] private float attackRecovery = 0.25f; // восстановление
-        [SerializeField, Range(0f, 1f)] private float moveSpeedWhileAttacking = 0.2f;
+        [SerializeField] private float attackWindup = 0.06f;
+        [SerializeField] private float attackActive = 0.12f;
+        [SerializeField] private float attackRecovery = 0.16f;
+        [Tooltip("Выпад вперёд во время удара (метры).")]
+        [SerializeField] private float attackStep = 1.2f;
+        [SerializeField, Range(0f, 1f)] private float moveSpeedWhileAttacking = 0.15f;
+        [Tooltip("Нажатие удара запоминается на это время (сек), чтобы удары шли подряд.")]
+        [SerializeField] private float inputBuffer = 0.2f;
+        [SerializeField] private Transform slashPivot;
+        [SerializeField] private TrailRenderer slashTrail;
+        [SerializeField] private float slashArc = 150f;
+
+        [Header("Выстрел (ПКМ)")]
+        [SerializeField] private float shotDamage = 6f;
+        [SerializeField] private float shotSpeed = 32f;
+        [SerializeField] private float shotCooldown = 0.22f;
+        [SerializeField] private float shotRadius = 0.2f;
+        [SerializeField] private float shotLifetime = 1.2f;
+        [SerializeField] private Material projectileMaterial;
+        [SerializeField] private Material projectileTrailMaterial;
+        [SerializeField] private Color shotColor = new(0.7f, 0.9f, 1f);
+
+        [Header("Ощущение удара")]
+        [SerializeField] private float hitStopOnHit = 0.045f;
+        [SerializeField] private float hitStopOnDamage = 0.08f;
+        [SerializeField] private float shakeOnHit = 0.2f;
+        [SerializeField] private float shakeOnDamage = 0.55f;
+        [SerializeField] private Color hitSparkColor = new(1f, 0.25f, 0.3f);
 
         [Header("Получение урона")]
-        [SerializeField] private float hitStunTime = 0.25f;
+        [SerializeField] private float hitStunTime = 0.2f;
         [SerializeField] private float invulnerabilityTime = 0.6f;
-        [SerializeField] private float knockbackForce = 6f;
-        [SerializeField] private float knockbackDamping = 12f;
+        [SerializeField] private float knockbackForce = 9f;
+        [SerializeField] private float knockbackDamping = 25f;
 
         [Header("Ссылки (необязательно)")]
         [SerializeField] private Transform cameraTransform;
@@ -43,27 +77,60 @@ namespace Adilet
 
         public Health Health => _health;
         public bool IsDead => _state == State.Dead;
+        public bool IsDashing => _state == State.Dashing;
+        public bool IsHeld => _state == State.Held;
+
+        /// <summary>Можно ли управлять игроком (выключается в диалогах и катсценах).</summary>
+        public bool InputEnabled { get; set; } = true;
 
         private CharacterController _controller;
         private Health _health;
-        private InputAction _move, _attack, _sprint;
+        private Camera _camera;
+        private InputAction _move, _attack, _dash, _shoot;
 
         private State _state = State.Normal;
-        private float _verticalVelocity;
+        private AttackPhase _attackPhase = AttackPhase.None;
+        private Coroutine _attackRoutine;
+
+        private Vector3 _planarVelocity;
         private Vector3 _knockback;
+        private float _verticalVelocity;
+
+        private Vector3 _dashDirection;
+        private float _dashTimer;
+        private float _dashCooldownTimer;
+
+        private float _attackBufferTimer;
+        private bool _attackFromMouse;
+        private Vector3 _attackLungeVelocity;
+        private float _swingSign = 1f;
+        private float _slashTimer;
+        private float _shotTimer;
+
+        private Transform _holder;
+        private Vector3 _holdOffset;
+        private bool _struggle;
+        private float _airTime;
+        private float _landStun;
+        private float _trailDustTimer;
+
         private float _stunTimer;
         private float _invulnerabilityTimer;
-        private float _currentSpeed;
-        private Coroutine _attackRoutine;
+        private float _hitStopEnd = -1f;
 
         private Vector3 _visualBaseScale = Vector3.one;
         private Quaternion _visualBaseRotation = Quaternion.identity;
 
         private static readonly int SpeedHash = Animator.StringToHash("Speed");
         private static readonly int AttackHash = Animator.StringToHash("Attack");
+        private static readonly int DashHash = Animator.StringToHash("Dash");
         private static readonly int HitHash = Animator.StringToHash("Hit");
         private static readonly int DeadHash = Animator.StringToHash("Dead");
-        private bool _hasSpeed, _hasAttack, _hasHit, _hasDead;
+        private bool _hasSpeed, _hasAttack, _hasDash, _hasHit, _hasDead;
+
+        // =====================================================================
+        // Жизненный цикл
+        // =====================================================================
 
         private void Awake()
         {
@@ -83,22 +150,29 @@ namespace Adilet
             if (hitbox != null)
                 hitbox.SetTeam(_health.Team);
 
+            SetTrail(slashTrail, false);
+            SetTrail(dashTrail, false);
+
             _move = TestInput.CreateMove();
             _attack = TestInput.CreateButton("Attack", "<Mouse>/leftButton", "<Gamepad>/buttonWest");
-            _sprint = TestInput.CreateButton("Sprint", "<Keyboard>/leftShift", "<Gamepad>/leftStickPress");
+            _dash = TestInput.CreateButton("Dash", "<Keyboard>/space", "<Keyboard>/leftShift",
+                "<Gamepad>/buttonSouth", "<Gamepad>/rightShoulder");
+            _shoot = TestInput.CreateButton("Shoot", "<Mouse>/rightButton", "<Gamepad>/rightTrigger");
         }
 
         private void Start()
         {
-            if (cameraTransform == null && Camera.main != null)
-                cameraTransform = Camera.main.transform;
+            _camera = Camera.main;
+            if (cameraTransform == null && _camera != null)
+                cameraTransform = _camera.transform;
         }
 
         private void OnEnable()
         {
             _move.Enable();
             _attack.Enable();
-            _sprint.Enable();
+            _dash.Enable();
+            _shoot.Enable();
 
             _health.Damaged += OnDamaged;
             _health.Died += OnDied;
@@ -110,69 +184,153 @@ namespace Adilet
         {
             _move.Disable();
             _attack.Disable();
-            _sprint.Disable();
+            _dash.Disable();
+            _shoot.Disable();
 
             _health.Damaged -= OnDamaged;
             _health.Died -= OnDied;
             if (hitbox != null)
                 hitbox.Hit -= OnHitLanded;
+
+            EndHitStop();
         }
 
         private void OnDestroy()
         {
             _move?.Dispose();
             _attack?.Dispose();
-            _sprint?.Dispose();
+            _dash?.Dispose();
+            _shoot?.Dispose();
         }
 
         private void Update()
         {
+            UpdateHitStop();
+
             float dt = Time.deltaTime;
             TickTimers(dt);
 
-            Vector3 planarVelocity = Vector3.zero;
+            bool control = InputEnabled;
+            bool dashPressed = control && _dash.WasPressedThisFrame();
 
-            if (_state == State.Normal || _state == State.Attacking)
+            if (control && _attack.WasPressedThisFrame())
             {
-                Vector3 wish = GetWishDirection();
-                float speed = _sprint.IsPressed() ? sprintSpeed : runSpeed;
-                if (_state == State.Attacking)
-                    speed *= moveSpeedWhileAttacking;
+                _attackBufferTimer = inputBuffer;
+                _attackFromMouse = _attack.activeControl != null && _attack.activeControl.device is Mouse;
+            }
+            if (!control)
+                _attackBufferTimer = 0f;
 
-                planarVelocity = wish * speed;
-
-                if (_state == State.Normal)
-                {
-                    if (wish.sqrMagnitude > 0.0001f)
-                        RotateTowards(wish, dt);
-
-                    if (_attack.WasPressedThisFrame())
-                        _attackRoutine = StartCoroutine(AttackRoutine());
-                }
+            // Проглочен: следуем за «держателем», рывок = попытка вырваться
+            if (_state == State.Held)
+            {
+                if (_dash.WasPressedThisFrame())
+                    _struggle = true;
+                UpdateHeld(dt);
+                UpdateVisualPlaceholder(dt);
+                return;
             }
 
+            Vector3 wish = control ? GetWishDirection() : Vector3.zero;
+            Vector3 targetVelocity = Vector3.zero;
+
+            switch (_state)
+            {
+                case State.Normal:
+                    if (dashPressed && _dashCooldownTimer <= 0f)
+                    {
+                        StartDash(wish);
+                        break;
+                    }
+
+                    if (_attackBufferTimer > 0f)
+                    {
+                        _attackRoutine = StartCoroutine(AttackRoutine());
+                        break;
+                    }
+
+                    if (control && _shoot.IsPressed() && _shotTimer <= 0f)
+                        Shoot();
+
+                    targetVelocity = wish * runSpeed;
+                    if (wish.sqrMagnitude > 0.0001f)
+                        RotateTowards(wish, dt);
+                    break;
+
+                case State.Attacking:
+                    // Рывком можно отменить восстановление после удара
+                    if (dashPressed && _dashCooldownTimer <= 0f && _attackPhase == AttackPhase.Recovery)
+                    {
+                        CancelAttack();
+                        StartDash(wish);
+                        break;
+                    }
+
+                    targetVelocity = wish * (runSpeed * moveSpeedWhileAttacking);
+                    break;
+            }
+
+            // Горизонтальная скорость
+            if (_state == State.Dashing)
+            {
+                _planarVelocity = _dashDirection * (dashDistance / Mathf.Max(0.01f, dashDuration));
+                _dashTimer -= dt;
+                if (_dashTimer <= 0f)
+                    EndDash();
+            }
+            else if (_state == State.Attacking && _attackPhase != AttackPhase.Recovery)
+            {
+                _planarVelocity = _attackLungeVelocity;
+            }
+            else if (_state == State.Launched)
+            {
+                // В полёте почти не тормозим, за собой оставляем дымный след
+                _planarVelocity = Vector3.MoveTowards(_planarVelocity, Vector3.zero, 3f * dt);
+                _trailDustTimer -= dt;
+                if (_trailDustTimer <= 0f)
+                {
+                    _trailDustTimer = 0.05f;
+                    ImpactVfx.Dust(transform.position + Vector3.up * 0.8f, 0.3f, 1);
+                }
+            }
+            else
+            {
+                float rate = targetVelocity.sqrMagnitude > _planarVelocity.sqrMagnitude ? acceleration : deceleration;
+                _planarVelocity = Vector3.MoveTowards(_planarVelocity, targetVelocity, rate * dt);
+            }
+
+            // Гравитация и отброс
             if (_controller.isGrounded && _verticalVelocity < 0f)
                 _verticalVelocity = -2f;
             _verticalVelocity += gravity * dt;
-
             _knockback = Vector3.MoveTowards(_knockback, Vector3.zero, knockbackDamping * dt);
 
-            Vector3 velocity = planarVelocity + _knockback + Vector3.up * _verticalVelocity;
-            _controller.Move(velocity * dt);
+            _controller.Move((_planarVelocity + _knockback + Vector3.up * _verticalVelocity) * dt);
 
-            _currentSpeed = planarVelocity.magnitude;
+            if (_state == State.Launched)
+            {
+                _airTime += dt;
+                if (_airTime > 0.15f && _controller.isGrounded)
+                    Land();
+            }
+
+            UpdateSlash(dt);
             UpdateAnimator(dt);
             UpdateVisualPlaceholder(dt);
         }
+
+        // =====================================================================
+        // Публичное API для сюжета, арены и боссов
+        // =====================================================================
 
         /// <summary>Вернуть игрока в точку и полностью восстановить (для сброса арены).</summary>
         public void ResetPlayer(Vector3 position, Quaternion rotation)
         {
             CancelAttack();
+            EndHitStop();
+            _holder = null;
 
-            _controller.enabled = false;
-            transform.SetPositionAndRotation(position, rotation);
-            _controller.enabled = true;
+            Teleport(position, rotation);
 
             _health.ResetHealth();
             _health.Invulnerable = false;
@@ -180,8 +338,9 @@ namespace Adilet
             _state = State.Normal;
             _stunTimer = 0f;
             _invulnerabilityTimer = 0f;
-            _knockback = Vector3.zero;
-            _verticalVelocity = 0f;
+            _dashCooldownTimer = 0f;
+            _attackBufferTimer = 0f;
+            SetTrail(dashTrail, false);
 
             if (visual != null)
             {
@@ -193,32 +352,181 @@ namespace Adilet
                 animator.SetBool(DeadHash, false);
         }
 
-        // ---------------- Атака ----------------
+        /// <summary>Переместить игрока без восстановления здоровья (катсцены, чекпоинты).</summary>
+        public void Teleport(Vector3 position, Quaternion rotation)
+        {
+            _controller.enabled = false;
+            transform.SetPositionAndRotation(position, rotation);
+            _controller.enabled = true;
+
+            _planarVelocity = Vector3.zero;
+            _knockback = Vector3.zero;
+            _verticalVelocity = 0f;
+            if (_state == State.Launched || _state == State.Dashing || _state == State.HitStun)
+                _state = State.Normal;
+        }
+
+        /// <summary>Игрока «держат» (проглотил слизень): он следует за holder и не управляется.</summary>
+        public void Hold(Transform holder, Vector3 localOffset)
+        {
+            if (_state == State.Dead)
+                return;
+
+            CancelAttack();
+            SetTrail(dashTrail, false);
+            _state = State.Held;
+            _holder = holder;
+            _holdOffset = localOffset;
+            _struggle = false;
+            _planarVelocity = Vector3.zero;
+            _knockback = Vector3.zero;
+            _controller.enabled = false;
+        }
+
+        /// <summary>Отпустить игрока в указанной точке.</summary>
+        public void Release(Vector3 position)
+        {
+            if (_state != State.Held)
+                return;
+
+            _holder = null;
+            transform.position = position;
+            _controller.enabled = true;
+            _state = _health.IsAlive ? State.Normal : State.Dead;
+            if (visual != null)
+                visual.localRotation = _visualBaseRotation;
+        }
+
+        /// <summary>Подбросить игрока (без управления до приземления).</summary>
+        public void Launch(Vector3 velocity, float landStun)
+        {
+            if (_state == State.Dead || _state == State.Held)
+                return;
+
+            CancelAttack();
+            _state = State.Launched;
+            _planarVelocity = new Vector3(velocity.x, 0f, velocity.z);
+            _verticalVelocity = velocity.y;
+            _airTime = 0f;
+            _landStun = landStun;
+            _trailDustTimer = 0f;
+
+            if (_planarVelocity.sqrMagnitude > 0.01f)
+                transform.rotation = Quaternion.LookRotation(-_planarVelocity.normalized);
+        }
+
+        /// <summary>Игрок жал рывок, пока его держали (для «вырваться»). Сбрасывает флаг.</summary>
+        public bool ConsumeStruggle()
+        {
+            bool value = _struggle;
+            _struggle = false;
+            return value;
+        }
+
+        // =====================================================================
+        // Особые состояния
+        // =====================================================================
+
+        private void UpdateHeld(float dt)
+        {
+            if (_holder == null)
+            {
+                Release(transform.position);
+                return;
+            }
+
+            Vector3 target = _holder.TransformPoint(_holdOffset);
+            transform.position = Vector3.Lerp(transform.position, target, 1f - Mathf.Exp(-12f * dt));
+
+            // Беспомощно кувыркается внутри
+            if (visual != null)
+                visual.localRotation *= Quaternion.Euler(90f * dt, 140f * dt, 40f * dt);
+        }
+
+        private void Land()
+        {
+            _state = State.HitStun;
+            _stunTimer = _landStun;
+            _planarVelocity *= 0.25f;
+
+            ImpactVfx.Ring(transform.position, 1.6f, 0.3f);
+            ImpactVfx.Dust(transform.position, 1.2f, 14);
+            TopDownCamera.Shake(0.35f);
+            PunchVisual(new Vector3(1.35f, 0.65f, 1.35f));
+        }
+
+        // =====================================================================
+        // Рывок
+        // =====================================================================
+
+        private void StartDash(Vector3 wish)
+        {
+            _state = State.Dashing;
+            _dashDirection = wish.sqrMagnitude > 0.0001f ? wish.normalized : transform.forward;
+            _dashTimer = dashDuration;
+            _dashCooldownTimer = dashCooldown;
+            transform.rotation = Quaternion.LookRotation(_dashDirection);
+
+            if (dashInvulnerable)
+                _health.Invulnerable = true;
+
+            SetTrail(dashTrail, true);
+            if (_hasDash)
+                animator.SetTrigger(DashHash);
+            PunchVisual(new Vector3(0.75f, 0.85f, 1.45f));
+            ImpactVfx.Dust(transform.position, 0.6f, 6);
+        }
+
+        private void EndDash()
+        {
+            _state = State.Normal;
+            _planarVelocity = _dashDirection * runSpeed;
+            SetTrail(dashTrail, false);
+
+            if (dashInvulnerable && _invulnerabilityTimer <= 0f)
+                _health.Invulnerable = false;
+        }
+
+        // =====================================================================
+        // Удар
+        // =====================================================================
 
         private IEnumerator AttackRoutine()
         {
             _state = State.Attacking;
+            _attackBufferTimer = 0f;
+            _attackPhase = AttackPhase.Windup;
 
-            // Разворачиваемся туда, куда жмёт игрок, чтобы удар шёл в нужную сторону
-            Vector3 wish = GetWishDirection();
-            if (wish.sqrMagnitude > 0.0001f)
-                transform.rotation = Quaternion.LookRotation(wish);
+            Vector3 direction = GetAttackDirection(_attackFromMouse);
+            transform.rotation = Quaternion.LookRotation(direction);
+            _attackLungeVelocity = direction * (attackStep / Mathf.Max(0.01f, attackWindup + attackActive));
+            _swingSign = -_swingSign;
 
             if (_hasAttack)
                 animator.SetTrigger(AttackHash);
             PunchVisual(new Vector3(1.15f, 0.85f, 1.3f));
+            PrepareSlash();
 
             yield return new WaitForSeconds(attackWindup);
+
+            _attackPhase = AttackPhase.Active;
+            _slashTimer = 0f;
+            SetTrail(slashTrail, true);
             if (hitbox != null)
                 hitbox.Activate(attackDamage);
 
             yield return new WaitForSeconds(attackActive);
+
             if (hitbox != null)
                 hitbox.Deactivate();
+            SetTrail(slashTrail, false);
+            _attackLungeVelocity = Vector3.zero;
+            _attackPhase = AttackPhase.Recovery;
 
             yield return new WaitForSeconds(attackRecovery);
 
             _attackRoutine = null;
+            _attackPhase = AttackPhase.None;
             if (_state == State.Attacking)
                 _state = State.Normal;
         }
@@ -233,24 +541,91 @@ namespace Adilet
 
             if (hitbox != null)
                 hitbox.Deactivate();
+
+            SetTrail(slashTrail, false);
+            _attackLungeVelocity = Vector3.zero;
+            _attackPhase = AttackPhase.None;
+            if (_state == State.Attacking)
+                _state = State.Normal;
+        }
+
+        private void PrepareSlash()
+        {
+            if (slashPivot == null)
+                return;
+
+            slashPivot.localRotation = Quaternion.Euler(0f, -slashArc * 0.5f * _swingSign, 0f);
+            if (slashTrail != null)
+                slashTrail.Clear();
+        }
+
+        private void UpdateSlash(float dt)
+        {
+            if (slashPivot == null || _attackPhase != AttackPhase.Active)
+                return;
+
+            _slashTimer += dt;
+            float t = Mathf.Clamp01(_slashTimer / Mathf.Max(0.01f, attackActive));
+            float eased = 1f - (1f - t) * (1f - t);
+            float angle = Mathf.Lerp(-slashArc * 0.5f, slashArc * 0.5f, eased) * _swingSign;
+            slashPivot.localRotation = Quaternion.Euler(0f, angle, 0f);
         }
 
         private void OnHitLanded(IDamageable target, DamageInfo info)
         {
+            ImpactVfx.Hit(info.HitPoint, info.Direction, hitSparkColor, 14);
+            TopDownCamera.Shake(shakeOnHit);
             HitFlashVolume.PulseAll(0.35f);
+            DoHitStop(hitStopOnHit);
         }
 
-        // ---------------- Урон ----------------
+        // =====================================================================
+        // Выстрел
+        // =====================================================================
+
+        private void Shoot()
+        {
+            _shotTimer = shotCooldown;
+
+            bool fromMouse = _shoot.activeControl != null && _shoot.activeControl.device is Mouse;
+            Vector3 direction = GetAttackDirection(fromMouse);
+            transform.rotation = Quaternion.LookRotation(direction);
+
+            Vector3 origin = transform.position + Vector3.up * 1.1f + direction * 0.7f;
+            Projectile.Spawn(origin, direction * shotSpeed, gameObject, _health.Team, shotDamage, shotRadius,
+                shotLifetime, projectileMaterial, projectileTrailMaterial, shotColor, new Vector3(0.22f, 0.22f, 0.6f));
+
+            ImpactVfx.Hit(origin, direction, shotColor, 4);
+            PunchVisual(new Vector3(0.92f, 1.05f, 0.85f));
+            _planarVelocity -= direction * 1.5f; // лёгкая отдача
+        }
+
+        // =====================================================================
+        // Урон
+        // =====================================================================
 
         private void OnDamaged(DamageInfo info)
         {
             if (_state == State.Dead)
                 return;
 
+            // Внутри слизня или в полёте: только вспышка, без смены состояния
+            if (_state == State.Held || _state == State.Launched)
+            {
+                _invulnerabilityTimer = invulnerabilityTime;
+                _health.Invulnerable = true;
+                PunchVisual(new Vector3(0.85f, 1.15f, 0.85f));
+                HitFlashVolume.PulseAll(0.5f);
+                return;
+            }
+
             CancelAttack();
+            if (_state == State.Dashing)
+                EndDash();
 
             _state = State.HitStun;
             _stunTimer = hitStunTime;
+            _planarVelocity = Vector3.zero;
             _knockback = info.Direction * knockbackForce;
 
             _invulnerabilityTimer = invulnerabilityTime;
@@ -260,27 +635,38 @@ namespace Adilet
                 animator.SetTrigger(HitHash);
             PunchVisual(new Vector3(0.8f, 1.2f, 0.8f));
 
+            ImpactVfx.Hit(transform.position + Vector3.up, info.Direction, Color.white, 18);
+            TopDownCamera.Shake(shakeOnDamage);
             HitFlashVolume.PulseAll(1f);
+            DoHitStop(hitStopOnDamage);
         }
 
         private void OnDied()
         {
             CancelAttack();
+            if (_state == State.Held)
+                Release(transform.position);
+
             _state = State.Dead;
+            _planarVelocity = Vector3.zero;
             _knockback = Vector3.zero;
+            SetTrail(dashTrail, false);
 
             if (_hasDead)
                 animator.SetBool(DeadHash, true);
 
-            // Заглушка смерти: болванка падает на спину
-            if (visual != null)
-                visual.localRotation = _visualBaseRotation * Quaternion.Euler(-90f, 0f, 0f);
-
-            Debug.Log("[TestPlayer] Игрок погиб. Сброс: метод ResetPlayer или BossArena.");
+            Debug.Log("[TestPlayer] Игрок погиб.");
         }
 
         private void TickTimers(float dt)
         {
+            if (_attackBufferTimer > 0f)
+                _attackBufferTimer -= dt;
+            if (_dashCooldownTimer > 0f)
+                _dashCooldownTimer -= dt;
+            if (_shotTimer > 0f)
+                _shotTimer -= dt;
+
             if (_stunTimer > 0f)
             {
                 _stunTimer -= dt;
@@ -291,12 +677,42 @@ namespace Adilet
             if (_invulnerabilityTimer > 0f)
             {
                 _invulnerabilityTimer -= dt;
-                if (_invulnerabilityTimer <= 0f)
+                if (_invulnerabilityTimer <= 0f && _state != State.Dashing)
                     _health.Invulnerable = false;
             }
         }
 
-        // ---------------- Помощники ----------------
+        // =====================================================================
+        // Хит-стоп
+        // =====================================================================
+
+        private void DoHitStop(float duration)
+        {
+            if (duration <= 0f)
+                return;
+
+            _hitStopEnd = Mathf.Max(_hitStopEnd, Time.unscaledTime + duration);
+            Time.timeScale = 0.02f;
+        }
+
+        private void UpdateHitStop()
+        {
+            if (_hitStopEnd > 0f && Time.unscaledTime >= _hitStopEnd)
+                EndHitStop();
+        }
+
+        private void EndHitStop()
+        {
+            if (_hitStopEnd <= 0f)
+                return;
+
+            _hitStopEnd = -1f;
+            Time.timeScale = 1f;
+        }
+
+        // =====================================================================
+        // Направления
+        // =====================================================================
 
         private Vector3 GetWishDirection()
         {
@@ -316,10 +732,53 @@ namespace Adilet
             return forward * input.y + right * input.x;
         }
 
+        private Vector3 GetAttackDirection(bool fromMouse)
+        {
+            if (fromMouse && TryGetMouseAim(out var aim))
+                return aim;
+
+            Vector3 wish = GetWishDirection();
+            if (wish.sqrMagnitude > 0.0001f)
+                return wish.normalized;
+
+            return transform.forward;
+        }
+
+        private bool TryGetMouseAim(out Vector3 direction)
+        {
+            direction = Vector3.zero;
+            var mouse = Mouse.current;
+            if (mouse == null || _camera == null)
+                return false;
+
+            Ray ray = _camera.ScreenPointToRay(mouse.position.ReadValue());
+            var ground = new Plane(Vector3.up, transform.position);
+            if (!ground.Raycast(ray, out float enter))
+                return false;
+
+            Vector3 delta = ray.GetPoint(enter) - transform.position;
+            delta.y = 0f;
+            if (delta.sqrMagnitude < 0.01f)
+                return false;
+
+            direction = delta.normalized;
+            return true;
+        }
+
         private void RotateTowards(Vector3 direction, float dt)
         {
             Quaternion target = Quaternion.LookRotation(direction);
             transform.rotation = Quaternion.RotateTowards(transform.rotation, target, turnSpeed * dt);
+        }
+
+        // =====================================================================
+        // Визуал-заглушка и Animator
+        // =====================================================================
+
+        private static void SetTrail(TrailRenderer trail, bool emitting)
+        {
+            if (trail != null)
+                trail.emitting = emitting;
         }
 
         private void CacheAnimatorParameters()
@@ -331,6 +790,7 @@ namespace Adilet
             {
                 if (p.nameHash == SpeedHash) _hasSpeed = true;
                 else if (p.nameHash == AttackHash) _hasAttack = true;
+                else if (p.nameHash == DashHash) _hasDash = true;
                 else if (p.nameHash == HitHash) _hasHit = true;
                 else if (p.nameHash == DeadHash) _hasDead = true;
             }
@@ -339,7 +799,7 @@ namespace Adilet
         private void UpdateAnimator(float dt)
         {
             if (_hasSpeed)
-                animator.SetFloat(SpeedHash, _currentSpeed, 0.1f, dt);
+                animator.SetFloat(SpeedHash, _planarVelocity.magnitude, 0.05f, dt);
         }
 
         private void PunchVisual(Vector3 scaleMultiplier)
@@ -353,8 +813,27 @@ namespace Adilet
             if (visual == null)
                 return;
 
-            // Масштаб плавно возвращается после «удара» или «попадания»
             visual.localScale = Vector3.Lerp(visual.localScale, _visualBaseScale, 1f - Mathf.Exp(-14f * dt));
+
+            if (_state == State.Held)
+                return; // вращение задаёт UpdateHeld
+
+            Quaternion targetRotation;
+            if (_state == State.Dead)
+            {
+                targetRotation = _visualBaseRotation * Quaternion.Euler(-90f, 0f, 0f);
+            }
+            else if (_state == State.Launched)
+            {
+                targetRotation = _visualBaseRotation * Quaternion.Euler(-35f, 0f, 0f);
+            }
+            else
+            {
+                float lean = Mathf.Clamp01(_planarVelocity.magnitude / Mathf.Max(0.01f, runSpeed)) * 12f;
+                targetRotation = _visualBaseRotation * Quaternion.Euler(lean, 0f, 0f);
+            }
+
+            visual.localRotation = Quaternion.Slerp(visual.localRotation, targetRotation, 1f - Mathf.Exp(-12f * dt));
         }
     }
 }

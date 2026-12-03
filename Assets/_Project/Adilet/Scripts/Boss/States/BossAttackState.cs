@@ -51,6 +51,8 @@ namespace Adilet
                     if (_attack.trackTargetDuringTelegraph)
                         Boss.FaceTarget(_attack.telegraphTurnSpeed, dt);
 
+                    _attack.OnTelegraphTick(Boss, progress);
+
                     if (progress >= 1f)
                     {
                         _lungeDirection = Boss.transform.forward;
@@ -76,6 +78,7 @@ namespace Adilet
                     break;
 
                 case AttackStep.Recovery:
+                    _attack.OnRecoveryTick(Boss, progress);
                     if (progress >= 1f)
                         Boss.ReturnToChase();
                     break;
@@ -89,6 +92,7 @@ namespace Adilet
             RaiseEnd();
             _attack.OnEnd(Boss);
             Boss.SetAttackStep(null, AttackStep.None, 0f);
+            Boss.SetAreaCenter(null);
         }
 
         private void SetStep(AttackStep step, float baseDuration)

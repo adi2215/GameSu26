@@ -42,8 +42,8 @@ namespace Adilet
         [SerializeField] private List<BossPhase> phases = new();
 
         [Header("Движение")]
-        [SerializeField] private float moveSpeed = 3.5f;
-        [SerializeField] private float turnSpeed = 240f;
+        [SerializeField] private float moveSpeed = 4.5f;
+        [SerializeField] private float turnSpeed = 300f;
         [SerializeField] private float stoppingDistance = 2.8f;
         [SerializeField] private float gravity = -25f;
 
@@ -85,6 +85,19 @@ namespace Adilet
         public BossAttack CurrentAttack { get; private set; }
         public AttackStep CurrentStep { get; private set; }
         public float StepProgress { get; private set; }
+
+        /// <summary>Игрок-цель (если цель — TestPlayer).</summary>
+        public TestPlayer TargetPlayer { get; private set; }
+
+        /// <summary>Босс в полёте (прыжок/падение): гравитация и коллизии выключены.</summary>
+        public bool IsFlying { get; private set; }
+
+        /// <summary>Центр зоны атаки в мире, если атака сама его задаёт (например, место приземления).</summary>
+        public Vector3? AreaCenterOverride { get; private set; }
+
+        /// <summary>Рабочие точки для особых атак (откуда прыгнул, куда приземлится).</summary>
+        public Vector3 AttackOrigin { get; set; }
+        public Vector3 AttackTarget { get; set; }
 
         internal float TurnSpeed => turnSpeed;
         internal float MinTimeBetweenAttacks => minTimeBetweenAttacks;
@@ -181,11 +194,14 @@ namespace Adilet
 
             _machine.Tick(dt);
 
-            if (_controller.isGrounded && _verticalVelocity < 0f)
-                _verticalVelocity = -2f;
-            _verticalVelocity += gravity * dt;
+            if (!IsFlying)
+            {
+                if (_controller.isGrounded && _verticalVelocity < 0f)
+                    _verticalVelocity = -2f;
+                _verticalVelocity += gravity * dt;
 
-            _controller.Move(_pendingMove + Vector3.up * (_verticalVelocity * dt));
+                _controller.Move(_pendingMove + Vector3.up * (_verticalVelocity * dt));
+            }
             _pendingMove = Vector3.zero;
 
             UpdateVisual(dt);
@@ -199,6 +215,7 @@ namespace Adilet
         {
             target = newTarget;
             _targetDamageable = target != null ? target.GetComponentInParent<IDamageable>() : null;
+            TargetPlayer = target != null ? target.GetComponentInParent<TestPlayer>() : null;
         }
 
         public void StartFight()
@@ -232,6 +249,8 @@ namespace Adilet
         public void ResetBoss(Vector3 position, Quaternion rotation)
         {
             _machine.ChangeState(_idle);
+            EndFlight();
+            AreaCenterOverride = null;
 
             _controller.enabled = false;
             transform.SetPositionAndRotation(position, rotation);
@@ -258,6 +277,33 @@ namespace Adilet
         // =====================================================================
         // API для состояний
         // =====================================================================
+
+        // ---- Полёт (прыжки, падение с неба) ----
+
+        public void BeginFlight()
+        {
+            if (IsFlying)
+                return;
+            IsFlying = true;
+            _controller.enabled = false;
+            _verticalVelocity = 0f;
+        }
+
+        public void SetFlightPosition(Vector3 position)
+        {
+            transform.position = position;
+        }
+
+        public void EndFlight()
+        {
+            if (!IsFlying)
+                return;
+            IsFlying = false;
+            _controller.enabled = true;
+            _verticalVelocity = -2f;
+        }
+
+        internal void SetAreaCenter(Vector3? worldCenter) => AreaCenterOverride = worldCenter;
 
         internal bool TargetAlive =>
             target != null && (_targetDamageable == null || _targetDamageable.IsAlive);
@@ -397,6 +443,13 @@ namespace Adilet
 
         internal void ActivateHitbox(BossAttack attack)
         {
+            // Атака сама задала центр (место приземления) — ставим круглую зону туда
+            if (attack.shape == AttackShape.Circle && circleHitbox != null && AreaCenterOverride.HasValue)
+            {
+                Vector3 center = AreaCenterOverride.Value;
+                circleHitbox.transform.position = new Vector3(center.x, transform.position.y, center.z);
+            }
+
             var hitbox = attack.shape == AttackShape.Circle ? circleHitbox : boxHitbox;
             if (hitbox != null)
                 hitbox.Activate(attack.damage);

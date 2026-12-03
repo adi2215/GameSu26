@@ -28,8 +28,21 @@ namespace Adilet
         [Tooltip("Если игрок упал ниже — возвращаем на точку появления.")]
         [SerializeField] private float killPlaneY = -15f;
 
-        [Header("Отладка")]
+        [Header("Интерфейс")]
+        [Tooltip("Имя босса над полосой здоровья. Пусто = имя объекта.")]
+        [SerializeField] private string bossTitle = "";
         [SerializeField] private bool showOverlay = true;
+        [Tooltip("Панель отладки (F12 — показать/скрыть).")]
+        [SerializeField] private bool showDebugPanel = true;
+
+        /// <summary>Начинать бой автоматически после старта/сброса.</summary>
+        public bool AutoStart
+        {
+            get => autoStart;
+            set => autoStart = value;
+        }
+
+        private bool BossActive => boss != null && boss.gameObject.activeInHierarchy;
 
         /// <summary>Босс побеждён. Сюда потом подпишется лифт.</summary>
         public event Action Defeated;
@@ -100,7 +113,7 @@ namespace Adilet
                     ResetArena();
             }
 
-            if (player != null && player.transform.position.y < killPlaneY)
+            if (BossActive && player != null && player.transform.position.y < killPlaneY)
             {
                 GetPlayerSpawn(out var position, out var rotation);
                 player.ResetPlayer(position, rotation);
@@ -112,7 +125,7 @@ namespace Adilet
         public void StartFight()
         {
             _startTimer = -1f;
-            if (boss != null)
+            if (BossActive)
                 boss.StartFight();
         }
 
@@ -120,7 +133,7 @@ namespace Adilet
         {
             _resetTimer = -1f;
 
-            if (boss != null)
+            if (BossActive)
             {
                 GetBossSpawn(out var position, out var rotation);
                 boss.ResetBoss(position, rotation);
@@ -149,7 +162,7 @@ namespace Adilet
 
         private void OnPlayerDied()
         {
-            if (autoResetOnPlayerDeath)
+            if (autoResetOnPlayerDeath && BossActive)
                 _resetTimer = resetDelay;
         }
 
@@ -157,6 +170,10 @@ namespace Adilet
         {
             var keyboard = Keyboard.current;
             if (keyboard == null)
+                return;
+
+            if (keyboard.f12Key.wasPressedThisFrame) showDebugPanel = !showDebugPanel;
+            if (!BossActive)
                 return;
 
             if (keyboard.f1Key.wasPressedThisFrame) StartFight();
@@ -193,19 +210,22 @@ namespace Adilet
 
             _labelStyle ??= new GUIStyle(GUI.skin.label) { fontSize = 15, richText = true };
 
-            // Полоса HP босса сверху по центру
-            if (boss != null && boss.Health != null)
+            // Полоса HP босса сверху по центру — только во время боя
+            if (BossActive && boss.Health != null && boss.FightStarted && !boss.IsDead)
             {
                 float width = Mathf.Min(600f, Screen.width - 40f);
                 var bar = new Rect((Screen.width - width) * 0.5f, 18f, width, 18f);
                 DrawBar(bar, boss.Health.Normalized, new Color(0.9f, 0.2f, 0.45f));
                 GUI.Label(new Rect(bar.x, bar.yMax + 2f, width, 22f),
-                    $"<b>{boss.name}</b>  {Mathf.CeilToInt(boss.Health.Current)}/{boss.Health.Max}", _labelStyle);
+                    $"<b>{(string.IsNullOrEmpty(bossTitle) ? boss.name : bossTitle)}</b>  {Mathf.CeilToInt(boss.Health.Current)}/{boss.Health.Max}", _labelStyle);
             }
 
-            GUILayout.BeginArea(new Rect(12f, 60f, 360f, 230f), GUI.skin.box);
+            if (!showDebugPanel)
+                return;
 
-            if (boss != null)
+            GUILayout.BeginArea(new Rect(12f, 60f, 400f, 290f), GUI.skin.box);
+
+            if (BossActive && boss.Health != null)
             {
                 string phase = boss.CurrentPhase != null ? boss.CurrentPhase.name : "-";
                 GUILayout.Label($"Фаза: <b>{boss.PhaseIndex + 1}/{Mathf.Max(1, boss.PhaseCount)}</b> {phase}", _labelStyle);
@@ -223,8 +243,10 @@ namespace Adilet
             }
 
             GUILayout.Space(6f);
-            GUILayout.Label("F1 старт · F2 фаза · F3 убить босса", _labelStyle);
-            GUILayout.Label("F4 бессмертие · R сброс · Esc курсор", _labelStyle);
+            GUILayout.Label("WASD бег · ЛКМ удар · ПКМ выстрел · Space рывок", _labelStyle);
+            GUILayout.Label("СКМ вращать · Alt+СКМ двигать камеру · C сброс", _labelStyle);
+            GUILayout.Label("Q/E поворот на 45° · колесо зум", _labelStyle);
+            GUILayout.Label("F1 старт · F2 фаза · F3 убить · F4 бессмертие · R сброс · F12 панель", _labelStyle);
 
             GUILayout.EndArea();
         }

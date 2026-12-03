@@ -13,8 +13,8 @@ namespace Adilet
         [SerializeField] private Material outerMaterial;
         [SerializeField] private Material fillMaterial;
 
-        [SerializeField, ColorUsage(false, true)] private Color outerColor = new(0.45f, 0.03f, 0.1f);
-        [SerializeField, ColorUsage(false, true)] private Color fillColor = new(2f, 0.15f, 0.45f);
+        [SerializeField, ColorUsage(false, true)] private Color outerColor = new(0.5f, 0.02f, 0.05f);
+        [SerializeField, ColorUsage(false, true)] private Color fillColor = new(3f, 0.25f, 0.3f);
         [SerializeField, ColorUsage(false, true)] private Color activeColor = new(4f, 3.5f, 3.8f);
         [SerializeField] private float groundOffset = 0.03f;
 
@@ -71,6 +71,9 @@ namespace Adilet
                 return;
             }
 
+            // Первый кадр активной фазы — момент удара
+            bool impactNow = step == AttackStep.Active && !_frozen;
+
             // Во время телеграфа зона следует за поворотом босса, в активной фазе замирает
             if (step == AttackStep.Telegraph || !_frozen)
             {
@@ -80,6 +83,9 @@ namespace Adilet
                 _rotation = forward.sqrMagnitude > 0.0001f ? Quaternion.LookRotation(forward) : Quaternion.identity;
                 _frozen = step == AttackStep.Active;
             }
+
+            if (impactNow)
+                PlayImpact(attack);
 
             float fill = step == AttackStep.Telegraph ? _boss.StepProgress : 1f;
             Color fillTint = step == AttackStep.Active ? activeColor : fillColor;
@@ -94,7 +100,7 @@ namespace Adilet
 
             if (circle)
             {
-                Vector3 center = _origin + _rotation * new Vector3(0f, 0f, attack.forwardOffset);
+                Vector3 center = _boss.AreaCenterOverride ?? (_origin + _rotation * new Vector3(0f, 0f, attack.forwardOffset));
                 float diameter = attack.radius * 2f;
                 float fillDiameter = Mathf.Max(0.001f, diameter * fill);
 
@@ -114,6 +120,24 @@ namespace Adilet
                 Place(_rectFill, start + _rotation * new Vector3(0f, 0f, fillLength * 0.5f) + fillLift,
                     new Vector3(attack.width, 0.01f, fillLength));
                 SetColor(_rectFill, fillTint);
+            }
+        }
+
+        private void PlayImpact(BossAttack attack)
+        {
+            Vector3 start = _origin + _rotation * new Vector3(0f, 0f, attack.forwardOffset);
+            if (attack.shape == AttackShape.Circle && _boss.AreaCenterOverride.HasValue)
+                start = _boss.AreaCenterOverride.Value;
+
+            if (attack.shape == AttackShape.Circle)
+            {
+                ImpactVfx.Ring(start, attack.radius);
+                TopDownCamera.Shake(Mathf.Clamp(0.2f + attack.radius * 0.05f, 0.2f, 0.6f));
+            }
+            else
+            {
+                ImpactVfx.Dust(start + _rotation * new Vector3(0f, 0f, attack.length * 0.5f), attack.width * 0.5f, 12);
+                TopDownCamera.Shake(0.3f);
             }
         }
 
