@@ -11,6 +11,8 @@ namespace Adilet
     ///   Геймпад: правый стик — вращать, нажатие правого стика — сброс
     /// Камера плавно следует за целью и немного заглядывает вперёд по движению и к курсору.
     /// Тряска: TopDownCamera.Shake(0..1).
+    /// Катсцены: TopDownCamera.PlayShot(...) — плавно увести камеру в «киношный» план
+    /// (свой угол, дистанция, FOV, точка фокуса), TopDownCamera.ClearShot() — вернуть игроку.
     /// </summary>
     [RequireComponent(typeof(Camera))]
     public class TopDownCamera : MonoBehaviour
@@ -69,6 +71,16 @@ namespace Adilet
         private float _trauma;
         private bool _cursorLockedByDrag;
 
+        // Кинематографический план (катсцены, лифт)
+        private bool _shotActive;
+        private float _shotYaw, _shotYawDrift, _shotPitch, _shotDistance, _shotFov;
+        private float _shotSharpness = 2f;
+        private Transform _shotFocus;
+        private Vector3 _shotFocusOffset;
+        private Vector3 _shotOffsetCurrent;
+        private float _shotWeight;
+        private float _returnTimer;
+
         public Transform Target => target;
 
         /// <summary>Добавить тряску камере (0..1, складывается).</summary>
@@ -76,6 +88,56 @@ namespace Adilet
         {
             if (_instance != null)
                 _instance._trauma = Mathf.Clamp01(_instance._trauma + amount);
+        }
+
+        /// <summary>Идёт ли сейчас кинематографический план.</summary>
+        public static bool ShotActive => _instance != null && _instance._shotActive;
+
+        /// <summary>
+        /// Плавно перевести камеру в «киношный» план. Управление камерой игроком на это время отключается.
+        /// yaw = null — оставить текущий поворот; yawDrift — медленный облёт (градусов в секунду);
+        /// focus — на что смотреть вместо игрока (null = игрок); focusOffset — сдвиг точки фокуса;
+        /// sharpness — скорость перехода (меньше = плавнее).
+        /// </summary>
+        public static void PlayShot(float pitch, float distance, float? yaw = null, float yawDrift = 0f, float fov = 0f,
+            Transform focus = null, Vector3 focusOffset = default, float sharpness = 1.5f)
+        {
+            if (_instance == null)
+                return;
+
+            var c = _instance;
+            c._shotYaw = yaw ?? (c._shotActive ? c._shotYaw : c._currentYaw);
+            c._shotActive = true;
+            c._shotPitch = pitch;
+            c._shotDistance = distance;
+            c._shotYawDrift = yawDrift;
+            c._shotFov = fov > 0f ? fov : c.fieldOfView;
+            c._shotFocus = focus;
+            c._shotFocusOffset = focusOffset;
+            c._shotSharpness = Mathf.Max(0.1f, sharpness);
+            c._returnTimer = 0f;
+        }
+
+        /// <summary>Вернуть камеру игроку (плавно, с той же или заданной скоростью).</summary>
+        public static void ClearShot(float sharpness = 2f)
+        {
+            if (_instance == null || !_instance._shotActive)
+                return;
+
+            var c = _instance;
+            c._shotActive = false;
+            c._shotFocus = null;
+            c._shotSharpness = Mathf.Max(0.1f, sharpness);
+            c._returnTimer = 3.5f / c._shotSharpness;
+        }
+
+        /// <summary>Сменить основной поворот камеры (и значение для сброса на C). Например, после лифта.</summary>
+        public static void SetBaseYaw(float newYaw)
+        {
+            if (_instance == null)
+                return;
+            _instance._targetYaw = newYaw;
+            _instance._defaultYaw = newYaw;
         }
 
         public void SetTarget(Transform newTarget, bool snap = true)
@@ -169,7 +231,8 @@ namespace Adilet
             float dt = Time.deltaTime;
             float unscaledDt = Time.unscaledDeltaTime;
 
-            bool dragging = _dragButton.IsPressed();
+            // Во время катсцены камерой управляет сценарий, а не игрок
+            bool dragging = !_shotActive && _dragButton.IsPressed();
             bool panning = dragging && _panModifier.IsPressed();
             bool orbiting = dragging && !panning;
             UpdateCursorLock(orbiting || panning);
@@ -185,7 +248,7 @@ namespace Adilet
             }
 
             Vector2 stick = _stick.ReadValue<Vector2>();
-            if (stick.sqrMagnitude > 0.01f)
+            if (!_shotActive && stick.sqrMagnitude > 0.01f)
             {
                 _targetYaw += stick.x * stickOrbitSpeed * unscaledDt;
                 if (allowPitchControl)
@@ -201,18 +264,37 @@ namespace Adilet
                 _panOffset = Vector3.ClampMagnitude(_panOffset + pan, maxPanDistance);
             }
 
-            if (_rotateLeft.WasPressedThisFrame()) _targetYaw += rotationStep;
-            if (_rotateRight.WasPressedThisFrame()) _targetYaw -= rotationStep;
-            if (_reset.WasPressedThisFrame()) ResetView();
+            if (!_shotActive)
+            {
+                if (_rotateLeft.WasPressedThisFrame()) _targetYaw += rotationStep;
+                if (_rotateRight.WasPressedThisFrame()) _targetYaw -= rotationStep;
+                if (_reset.WasPressedThisFrame()) ResetView();
 
-            float scroll = _zoom.ReadValue<float>();
-            if (Mathf.Abs(scroll) > 0.01f)
-                distance = Mathf.Clamp(distance - Mathf.Sign(scroll) * zoomStep, minDistance, maxDistance);
+                float scroll = _zoom.ReadValue<float>();
+                if (Mathf.Abs(scroll) > 0.01f)
+                    distance = Mathf.Clamp(distance - Mathf.Sign(scroll) * zoomStep, minDistance, maxDistance);
+            }
 
-            float smooth = 1f - Mathf.Exp(-rotationSharpness * unscaledDt);
-            _currentYaw = Mathf.LerpAngle(_currentYaw, _targetYaw, smooth);
-            _currentPitch = Mathf.Lerp(_currentPitch, _targetPitch, smooth);
-            _currentDistance = Mathf.Lerp(_currentDistance, distance, 1f - Mathf.Exp(-8f * unscaledDt));
+            // Обычный режим или киношный план (и плавный возврат из него)
+            bool blending = _shotActive || _returnTimer > 0f;
+            if (!_shotActive && _returnTimer > 0f)
+                _returnTimer -= unscaledDt;
+            if (_shotActive)
+                _shotYaw += _shotYawDrift * unscaledDt;
+
+            float sharpness = blending ? _shotSharpness : rotationSharpness;
+            float smooth = 1f - Mathf.Exp(-sharpness * unscaledDt);
+            float goalYaw = _shotActive ? _shotYaw : _targetYaw;
+            float goalPitch = _shotActive ? _shotPitch : _targetPitch;
+            float goalDistance = _shotActive ? _shotDistance : distance;
+            float goalFov = _shotActive ? _shotFov : fieldOfView;
+
+            _currentYaw = Mathf.LerpAngle(_currentYaw, goalYaw, smooth);
+            _currentPitch = Mathf.Lerp(_currentPitch, goalPitch, smooth);
+            _currentDistance = Mathf.Lerp(_currentDistance, goalDistance,
+                blending ? smooth : 1f - Mathf.Exp(-8f * unscaledDt));
+            _camera.fieldOfView = Mathf.Lerp(_camera.fieldOfView, goalFov, smooth);
+            _shotWeight = Mathf.Lerp(_shotWeight, _shotActive ? 1f : 0f, smooth);
 
             Quaternion yawRotation = Quaternion.Euler(0f, _currentYaw, 0f);
 
@@ -240,7 +322,14 @@ namespace Adilet
                 mouseOffset = yawRotation * new Vector3(normalized.x, 0f, normalized.y) * mouseLookAhead;
             }
 
-            Vector3 desiredFocus = targetPosition + ahead + mouseOffset + _panOffset;
+            // Точка фокуса плана: другой объект (босс, середина между героем и боссом) или сдвиг
+            Vector3 goalOffset = Vector3.zero;
+            if (_shotActive)
+                goalOffset = (_shotFocus != null ? _shotFocus.position - targetPosition : Vector3.zero) + _shotFocusOffset;
+            _shotOffsetCurrent = Vector3.Lerp(_shotOffsetCurrent, goalOffset, smooth);
+
+            float free = 1f - _shotWeight;
+            Vector3 desiredFocus = targetPosition + (ahead + mouseOffset + _panOffset) * free + _shotOffsetCurrent;
             _focus = Vector3.Lerp(_focus, desiredFocus, 1f - Mathf.Exp(-followSharpness * dt));
 
             Quaternion rotation = Quaternion.Euler(_currentPitch, _currentYaw, 0f);

@@ -60,6 +60,14 @@ namespace Adilet
             HealthChanged?.Invoke(Current, maxHealth);
         }
 
+        /// <summary>Увеличить максимум здоровья (прокачка). healToFull — сразу вылечить полностью.</summary>
+        public void AddMax(float amount, bool healToFull)
+        {
+            maxHealth = Mathf.Max(1f, maxHealth + amount);
+            Current = healToFull ? maxHealth : Mathf.Min(maxHealth, Current + Mathf.Max(0f, amount));
+            HealthChanged?.Invoke(Current, maxHealth);
+        }
+
         /// <summary>Полное восстановление (для сброса арены).</summary>
         public void ResetHealth()
         {

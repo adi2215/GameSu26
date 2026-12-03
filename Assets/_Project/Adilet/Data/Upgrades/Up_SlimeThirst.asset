@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a66ddd71ddabfd74d8c325569767bd30, type: 3}
+  m_Name: Up_SlimeThirst
+  m_EditorClassIdentifier: 
+  title: "\u0416\u0430\u0436\u0434\u0430 \u0421\u043B\u0438\u0437\u043D\u044F"
+  description: "\u041A\u0430\u0436\u0434\u044B\u0439 \u0443\u0434\u0430\u0440 \u043A\u043B\u0438\u043D\u043A\u043E\u043C
+    \u043B\u0435\u0447\u0438\u0442 2 \u041E\u0417."
+  valueLabel: "+2 \u041E\u0417"
+  stat: 9
+  amount: 2
+  rarity: 2
+  unique: 1
+  weight: 1

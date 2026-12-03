@@ -14,12 +14,17 @@ namespace Adilet
         [SerializeField] private float fallDamage = 10f;
 
         private static Transform _checkpoint;
+        private static float? _killHeightOverride;
 
         public static void SetCheckpoint(Transform point) => _checkpoint = point;
+
+        /// <summary>Своя высота «падения в бездну» (например, наверху после лифта).</summary>
+        public static void SetKillHeight(float y) => _killHeightOverride = y;
 
         private void Awake()
         {
             _checkpoint = defaultCheckpoint;
+            _killHeightOverride = null;
         }
 
         private void Start()
@@ -30,7 +35,8 @@ namespace Adilet
 
         private void Update()
         {
-            if (player == null || player.IsHeld || player.transform.position.y > killY)
+            float limit = _killHeightOverride ?? killY;
+            if (player == null || player.IsHeld || player.IsRiding || player.transform.position.y > limit)
                 return;
 
             Transform point = _checkpoint != null ? _checkpoint : defaultCheckpoint;

@@ -10,8 +10,8 @@ namespace Adilet.EditorTools
     /// Tools → Adilet → Build Floor 01: собирает первый этаж целиком.
     /// Пролог (общий план башни) → белый переход → площадь у врат с Хранителем →
     /// тяжёлые врата → обучение в белой мегаструктуре (ходьба, рывок, удар, выстрел) →
-    /// зал Стража, где с неба падает Слизень.
-    /// Раскладка: башня в центре (0,0,0), врата на юге (z = -60), путь идёт на север.
+    /// зал Стража, где с неба падает Слизень → после победы мост на север к лифту (Floor01LiftBuilder.cs).
+    /// Раскладка: башня в центре (0,0,0), врата на юге (z = -60), путь идёт на север, лифт снаружи на z = 66.
     /// </summary>
     public static partial class AdiletSetupMenu
     {
@@ -141,6 +141,13 @@ namespace Adilet.EditorTools
 
             boss.gameObject.SetActive(false); // появится с неба
 
+            // Лифт наверх, карточки прокачки, вид во время подъёма, врата второго этажа
+            var upgrades = CreateUpgrades();
+            var lift = BuildLift(w, m, upgrades, player);
+            BuildLiftVista(w, m);
+            SetObject(encounter, "lift", lift.Lift);
+            new GameObject("UpgradeCardsUI").AddComponent<UpgradeCardsUI>();
+
             SetupFloor01PostProcessing();
 
             EditorSceneManager.SaveScene(scene, Floor01ScenePath);
@@ -268,8 +275,8 @@ namespace Adilet.EditorTools
             {
                 float angle = i * Mathf.PI * 2f / segments;
                 float degrees = angle * Mathf.Rad2Deg;
-                if (Mathf.Abs(Mathf.DeltaAngle(degrees, 180f)) < 6.5f)
-                    continue;
+                if (Mathf.Abs(Mathf.DeltaAngle(degrees, 180f)) < 6.5f || Mathf.Abs(Mathf.DeltaAngle(degrees, 0f)) < 6.5f)
+                    continue; // проёмы: врата на юге, выход к лифту на севере
 
                 var segment = CreateBlock(PrimitiveType.Cube, "Wall_" + i, wall, Dir(angle) * TowerRadius + Vector3.up * 23f,
                     new Vector3(5.4f, 46f, 3f), w.Wall, true);
@@ -287,6 +294,11 @@ namespace Adilet.EditorTools
             CreateBlock(PrimitiveType.Cube, "DoorFrame_L", root, new Vector3(-5.3f, 14f, DoorZ - 2.6f), new Vector3(0.3f, 28f, 0.3f), w.Glow, false);
             CreateBlock(PrimitiveType.Cube, "DoorFrame_R", root, new Vector3(5.3f, 14f, DoorZ - 2.6f), new Vector3(0.3f, 28f, 0.3f), w.Glow, false);
             CreateBlock(PrimitiveType.Cube, "DoorFrame_T", root, new Vector3(0f, 28.2f, DoorZ - 2.6f), new Vector3(10.9f, 0.3f, 0.3f), w.Glow, false);
+
+            // Проём к лифту на севере: тонкие пилоны и перемычка (лифт ездит снаружи, за ними)
+            CreateBlock(PrimitiveType.Cube, "LiftPylon_L", root, new Vector3(-7.6f, 23f, 59.75f), new Vector3(4f, 46f, 2.5f), w.Wall, true);
+            CreateBlock(PrimitiveType.Cube, "LiftPylon_R", root, new Vector3(7.6f, 23f, 59.75f), new Vector3(4f, 46f, 2.5f), w.Wall, true);
+            CreateBlock(PrimitiveType.Cube, "LiftLintel", root, new Vector3(0f, 43f, 59.75f), new Vector3(19f, 6f, 2.5f), w.Wall, true);
 
             // Ярусы, сужающиеся к небу
             float[] radii = { 56f, 50f, 43f, 36f, 28f, 19f, 8f };
@@ -325,10 +337,27 @@ namespace Adilet.EditorTools
             {
                 float angle = Range(rng, 0f, Mathf.PI * 2f);
                 Vector3 position = Dir(angle) * Range(rng, 70f, 170f) + Vector3.up * Range(rng, -60f, 260f);
-                CreateWhiteChunk(chunks, "Chunk_" + i, position, Range(rng, 3f, 16f), w, rng);
+                float size = Range(rng, 3f, 16f);
+                CreateWhiteChunk(chunks, "Chunk_" + i, KeepClearOfLift(position, size), size, w, rng);
             }
 
             return CreateMarker("TowerLookTarget", root, new Vector3(0f, 150f, 0f), Quaternion.identity);
+        }
+
+        /// <summary>Отодвинуть глыбу от шахты лифта и от мест, где во время подъёма стоит камера.</summary>
+        private static Vector3 KeepClearOfLift(Vector3 position, float size)
+        {
+            if (position.y > 135f)
+                return position;
+
+            var offset = new Vector2(position.x, position.z - LiftZ);
+            float clear = 48f + size;
+            float length = offset.magnitude;
+            if (length >= clear)
+                return position;
+
+            Vector2 direction = length > 0.01f ? offset / length : Vector2.right;
+            return new Vector3(direction.x * clear, position.y, LiftZ + direction.y * clear);
         }
 
         private static void BuildVistaChunks(WhiteMaterials w, System.Random rng, Vector3 vistaPoint)
@@ -675,12 +704,11 @@ namespace Adilet.EditorTools
             refs.PlayerSpawn = CreateMarker("PlayerSpawn", root, BossHallCenter + new Vector3(0f, 0f, -16f), Quaternion.identity);
             refs.BossSpawn = CreateMarker("BossSpawn", root, BossHallCenter + new Vector3(0f, 0f, 4f), Quaternion.Euler(0f, 180f, 0f));
 
-            // Выход наверх (откроется после победы)
+            // Выход наверх (откроется после победы): мост через проём в стене к лифту (z 53 → 62)
             refs.ExitGate = BuildGate(root, "Gate_Exit", BossHallCenter + new Vector3(0f, 3f, BossHallRadius + 0.2f), w);
-            CreateBlock(PrimitiveType.Cube, "LiftPlatform", root, BossHallCenter + new Vector3(0f, -0.52f, BossHallRadius + 4.1f),
-                new Vector3(7f, 1f, 9f), w.FloorDark, true);
-            CreateBlock(PrimitiveType.Cube, "LiftGlow", root, BossHallCenter + new Vector3(0f, 0.04f, BossHallRadius + 5f),
-                new Vector3(5f, 0.06f, 7f), w.DoorLight, false);
+            BuildSplitFloor(root, "ExitBridge", new Vector3(0f, 0f, 57.5f), new Vector2(6f, 9f), w.Floor, w.Glow, -0.02f);
+            CreateBlock(PrimitiveType.Cube, "ExitRail_W", root, new Vector3(-3.15f, 0f, 58f), new Vector3(0.3f, 2f, 8f), w.Pedestal, true);
+            CreateBlock(PrimitiveType.Cube, "ExitRail_E", root, new Vector3(3.15f, 0f, 58f), new Vector3(0.3f, 2f, 8f), w.Pedestal, true);
 
             return refs;
         }
