@@ -7,7 +7,8 @@ namespace Adilet
     /// Появление босса: игрок входит в зону → ворота за спиной закрываются, всё дрожит,
     /// на полу растёт тень, босс падает сверху. Приземление — максимум эффектов
     /// (радиальный блюр, сплит, моушн-блюр, линза, вспышка), заголовок с именем, бой.
-    /// После победы — заголовок и открываются дальние ворота.
+    /// После победы: камера держит в кадре героя и босса, пока длится сцена смерти
+    /// (у слизня — взрыв и ядро), затем заголовок, дальние ворота открываются, лифт просыпается.
     /// </summary>
     [RequireComponent(typeof(BoxCollider))]
     public class BossEncounter : MonoBehaviour
@@ -31,6 +32,10 @@ namespace Adilet
         [Header("Победа")]
         [SerializeField] private string victoryTitle = "ЭТАЖ ПРОЙДЕН";
         [SerializeField] private string victorySubtitle = "Путь наверх открыт";
+        [Tooltip("Лифт наверх: проснётся после победы.")]
+        [SerializeField] private TowerLift lift;
+        [Tooltip("Сколько ждать сцену смерти босса, если она зависла.")]
+        [SerializeField] private float maxDeathSequenceTime = 8f;
 
         private BoxCollider _zone;
         private bool _started;
@@ -168,11 +173,41 @@ namespace Adilet
 
         private IEnumerator VictoryRoutine()
         {
-            yield return new WaitForSeconds(1.2f);
+            // Катсцена: управление выключено, камера держит героя и босса
+            player.InputEnabled = false;
+            player.Health.Invulnerable = true;
+            GameHud.SetLetterbox(true);
+
+            var focus = new GameObject("VictoryFocus").transform;
+            focus.position = boss.transform.position;
+            TopDownCamera.PlayShot(pitch: 34f, distance: 24f, focus: focus, focusOffset: Vector3.up * 1.5f, sharpness: 2f);
+
+            var slime = boss.GetComponent<SlimeController>();
+            float time = 0f;
+            float limit = slime != null ? maxDeathSequenceTime : 1.2f;
+            while (time < limit && (slime == null || !slime.DeathFinished))
+            {
+                time += Time.unscaledDeltaTime;
+                Vector3 a = boss.transform.position;
+                Vector3 b = player.transform.position;
+                focus.position = Vector3.Lerp(a, b, 0.5f);
+                yield return null;
+            }
+
+            Destroy(focus.gameObject);
+            TopDownCamera.ClearShot(1.5f);
+            GameHud.SetLetterbox(false);
+            player.InputEnabled = true;
+            player.Health.Invulnerable = false;
+
             ScreenFx.Pulse(radial: 0.15f, white: 0.6f, duration: 1.5f);
             GameHud.ShowTitle(victoryTitle, victorySubtitle, 4f);
             if (exitGate != null)
                 exitGate.Open();
+
+            yield return new WaitForSeconds(1.2f);
+            if (lift != null)
+                lift.Unlock();
         }
     }
 }

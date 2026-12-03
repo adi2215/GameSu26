@@ -8,7 +8,9 @@ namespace Adilet
     /// Болванка игрока: быстрый бег, рывок с неуязвимостью, удар к курсору (ЛКМ),
     /// выстрел к курсору (ПКМ), хит-стоп и тряска камеры.
     /// Сюжетные состояния: управление можно выключить (InputEnabled), игрока можно
-    /// «держать» (Hold — его проглотил слизень) и подбросить (Launch — выплюнули).
+    /// «держать» (Hold — его проглотил слизень) и подбросить (Launch — выплюнули),
+    /// «прицепить» к движущейся платформе (AttachTo — лифт).
+    /// Прокачка: ApplyUpgrade(PlayerUpgrade) — карточки дают бонусы к скорости, урону, здоровью и т.д.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     [RequireComponent(typeof(Health))]
@@ -55,6 +57,12 @@ namespace Adilet
         [SerializeField] private Material projectileMaterial;
         [SerializeField] private Material projectileTrailMaterial;
         [SerializeField] private Color shotColor = new(0.7f, 0.9f, 1f);
+        [Tooltip("Разлёт веера, если снарядов больше одного (карточка «Тройной залп»).")]
+        [SerializeField] private float multiShotSpread = 12f;
+
+        [Header("Прокачка")]
+        [Tooltip("При старте применить карточки, взятые раньше в этом забеге (RunUpgrades) — для перехода между этажами.")]
+        [SerializeField] private bool applyRunUpgradesOnStart = true;
 
         [Header("Ощущение удара")]
         [SerializeField] private float hitStopOnHit = 0.045f;
@@ -79,6 +87,7 @@ namespace Adilet
         public bool IsDead => _state == State.Dead;
         public bool IsDashing => _state == State.Dashing;
         public bool IsHeld => _state == State.Held;
+        public bool IsRiding => _rideAnchor != null;
 
         /// <summary>Можно ли управлять игроком (выключается в диалогах и катсценах).</summary>
         public bool InputEnabled { get; set; } = true;
@@ -113,6 +122,12 @@ namespace Adilet
         private float _airTime;
         private float _landStun;
         private float _trailDustTimer;
+
+        private Transform _rideAnchor;
+        private Vector3 _rideLocalPosition;
+
+        private int _extraShots;
+        private float _lifestealPerHit;
 
         private float _stunTimer;
         private float _invulnerabilityTimer;
@@ -165,6 +180,9 @@ namespace Adilet
             _camera = Camera.main;
             if (cameraTransform == null && _camera != null)
                 cameraTransform = _camera.transform;
+
+            if (applyRunUpgradesOnStart)
+                RunUpgrades.ApplyAll(this);
         }
 
         private void OnEnable()
@@ -220,6 +238,16 @@ namespace Adilet
             }
             if (!control)
                 _attackBufferTimer = 0f;
+
+            // Едем на платформе (лифт): стоим на месте относительно неё
+            if (_rideAnchor != null)
+            {
+                SyncRide();
+                _planarVelocity = Vector3.zero;
+                UpdateAnimator(dt);
+                UpdateVisualPlaceholder(dt);
+                return;
+            }
 
             // Проглочен: следуем за «держателем», рывок = попытка вырваться
             if (_state == State.Held)
@@ -355,6 +383,7 @@ namespace Adilet
         /// <summary>Переместить игрока без восстановления здоровья (катсцены, чекпоинты).</summary>
         public void Teleport(Vector3 position, Quaternion rotation)
         {
+            _rideAnchor = null;
             _controller.enabled = false;
             transform.SetPositionAndRotation(position, rotation);
             _controller.enabled = true;
@@ -413,6 +442,94 @@ namespace Adilet
 
             if (_planarVelocity.sqrMagnitude > 0.01f)
                 transform.rotation = Quaternion.LookRotation(-_planarVelocity.normalized);
+        }
+
+        /// <summary>
+        /// Прицепить к движущейся платформе (лифт): игрок стоит на ней и едет вместе с ней,
+        /// пока не вызвать Detach(). Управление на это время лучше выключить (InputEnabled = false).
+        /// </summary>
+        public void AttachTo(Transform anchor)
+        {
+            if (anchor == null || _state == State.Dead || _state == State.Held)
+                return;
+
+            CancelAttack();
+            if (_state == State.Dashing)
+                EndDash();
+            _state = State.Normal;
+            _rideAnchor = anchor;
+            _rideLocalPosition = anchor.InverseTransformPoint(transform.position);
+            _planarVelocity = Vector3.zero;
+            _knockback = Vector3.zero;
+            _verticalVelocity = 0f;
+            _controller.enabled = false;
+        }
+
+        /// <summary>Отцепить от платформы.</summary>
+        public void Detach()
+        {
+            if (_rideAnchor == null)
+                return;
+
+            SyncRide();
+            _rideAnchor = null;
+            _controller.enabled = true;
+            _verticalVelocity = -2f;
+        }
+
+        /// <summary>Поставить игрока на его место на платформе. Платформа вызывает это сразу после своего движения.</summary>
+        public void SyncRide()
+        {
+            if (_rideAnchor != null)
+                transform.position = _rideAnchor.TransformPoint(_rideLocalPosition);
+        }
+
+        /// <summary>Применить карточку прокачки. Значения складываются, если взять похожие карточки.</summary>
+        public void ApplyUpgrade(PlayerUpgrade upgrade)
+        {
+            if (upgrade == null)
+                return;
+
+            float a = upgrade.amount;
+            switch (upgrade.stat)
+            {
+                case UpgradeStat.MaxHealth:
+                    _health.AddMax(a, true);
+                    break;
+                case UpgradeStat.MoveSpeed:
+                    runSpeed *= 1f + a;
+                    break;
+                case UpgradeStat.MeleeDamage:
+                    attackDamage *= 1f + a;
+                    break;
+                case UpgradeStat.AttackSpeed:
+                    float k = 1f / (1f + a);
+                    attackWindup *= k;
+                    attackActive *= k;
+                    attackRecovery *= k;
+                    break;
+                case UpgradeStat.ShotDamage:
+                    shotDamage *= 1f + a;
+                    break;
+                case UpgradeStat.FireRate:
+                    shotCooldown *= Mathf.Max(0.2f, 1f - a);
+                    break;
+                case UpgradeStat.MultiShot:
+                    _extraShots += Mathf.RoundToInt(a);
+                    break;
+                case UpgradeStat.DashDistance:
+                    dashDistance *= 1f + a;
+                    break;
+                case UpgradeStat.DashCooldown:
+                    dashCooldown *= Mathf.Max(0.2f, 1f - a);
+                    break;
+                case UpgradeStat.Lifesteal:
+                    _lifestealPerHit += a;
+                    break;
+            }
+
+            PunchVisual(new Vector3(1.3f, 0.7f, 1.3f));
+            Debug.Log($"[TestPlayer] Прокачка: {upgrade.title}");
         }
 
         /// <summary>Игрок жал рывок, пока его держали (для «вырваться»). Сбрасывает флаг.</summary>
@@ -577,6 +694,9 @@ namespace Adilet
             TopDownCamera.Shake(shakeOnHit);
             HitFlashVolume.PulseAll(0.35f);
             DoHitStop(hitStopOnHit);
+
+            if (_lifestealPerHit > 0f)
+                _health.Heal(_lifestealPerHit);
         }
 
         // =====================================================================
@@ -592,8 +712,15 @@ namespace Adilet
             transform.rotation = Quaternion.LookRotation(direction);
 
             Vector3 origin = transform.position + Vector3.up * 1.1f + direction * 0.7f;
-            Projectile.Spawn(origin, direction * shotSpeed, gameObject, _health.Team, shotDamage, shotRadius,
-                shotLifetime, projectileMaterial, projectileTrailMaterial, shotColor, new Vector3(0.22f, 0.22f, 0.6f));
+            int count = 1 + Mathf.Max(0, _extraShots);
+            for (int i = 0; i < count; i++)
+            {
+                // Один снаряд — прямо; несколько — веером
+                float angle = count > 1 ? (i - (count - 1) * 0.5f) * multiShotSpread : 0f;
+                Vector3 shotDirection = Quaternion.Euler(0f, angle, 0f) * direction;
+                Projectile.Spawn(origin, shotDirection * shotSpeed, gameObject, _health.Team, shotDamage, shotRadius,
+                    shotLifetime, projectileMaterial, projectileTrailMaterial, shotColor, new Vector3(0.22f, 0.22f, 0.6f));
+            }
 
             ImpactVfx.Hit(origin, direction, shotColor, 4);
             PunchVisual(new Vector3(0.92f, 1.05f, 0.85f));

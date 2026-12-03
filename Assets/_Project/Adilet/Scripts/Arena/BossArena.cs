@@ -156,7 +156,7 @@ namespace Adilet
 
         private void OnBossDefeated()
         {
-            Debug.Log("[BossArena] Победа! Здесь позже включится лифт. R — заново.");
+            Debug.Log("[BossArena] Победа! R — заново.");
             Defeated?.Invoke();
         }
 
