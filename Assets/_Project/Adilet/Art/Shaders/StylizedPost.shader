@@ -5,6 +5,7 @@
 // 4) скринтон в самых тёмных местах: дизеринг / точки / штриховка «крестиками»
 // 5) строки ЭЛТ-телевизора
 // 6) белый переход: экран «засвечивается» дизерингом от центра
+// 7) импакт-кадр как в аниме: картинка в два тона (+ негатив) и радиальные линии скорости
 // Все узоры считаются в «виртуальных» пикселях, поэтому выглядят как настоящий пиксель-арт.
 Shader "Hidden/Adilet/StylizedPost"
 {
@@ -34,6 +35,8 @@ Shader "Hidden/Adilet/StylizedPost"
             float4 _CrtParams;      // x = сила строк ЭЛТ, y = размер клетки дизеринга
             float4 _FadeParams;     // x = белый переход 0..1
             float4 _FadeColor;      // цвет перехода (линейный)
+            float4 _ImpactParams;   // x = импакт-кадр 0..1, y = негатив, z = порог тёмного, w = линии скорости
+            float4 _ImpactParams2;  // xy = центр линий, z = порог яркого
 
             static const float BAYER4[16] =
             {
@@ -166,6 +169,33 @@ Shader "Hidden/Adilet/StylizedPost"
                     float mask = lerp(1.0, edge, saturate(_ToneParams2.x));
                     float ink = ToneInk(virtualPixel, darkness) * _ToneParams.z * mask;
                     color = lerp(color, _ToneColor.rgb, ink);
+                }
+
+                // 7. Импакт-кадр: тёмное и самое яркое (вспышки, лазер) — «чернила», остальное — «бумага»
+                float impact = _ImpactParams.x;
+                if (impact > 0.0)
+                {
+                    float luma = dot(LinearToSRGB(saturate(color)), float3(0.299, 0.587, 0.114));
+                    float ink = (luma < _ImpactParams.z || luma > _ImpactParams2.z) ? 1.0 : 0.0;
+
+                    // Линии скорости: лучи от центра удара, у каждого своя толщина и начало
+                    if (_ImpactParams.w > 0.0)
+                    {
+                        float aspect = _StylizedSize.x * _StylizedSize.w;
+                        float2 puv = pixelSize > 1.0 ? (block + 0.5) / blockCount : screenUV;
+                        float2 d = (puv - _ImpactParams2.xy) * float2(aspect, 1.0);
+                        float rays = (atan2(d.y, d.x) / 6.2831853 + 0.5) * 140.0;
+                        float id = floor(rays);
+                        float h = frac(sin(id * 12.9898) * 43758.5453);
+                        float h2 = frac(sin(id * 78.233) * 12543.123);
+                        float width = 0.12 + 0.4 * h;
+                        float start = 0.25 + 0.45 * h2;
+                        float lineMask = step(frac(rays), width) * step(start, length(d)) * step(0.35, h);
+                        ink = max(ink, lineMask * _ImpactParams.w);
+                    }
+
+                    float paper = _ImpactParams.y > 0.5 ? ink : 1.0 - ink;
+                    color = lerp(color, paper.xxx, impact);
                 }
 
                 // 5. Строки ЭЛТ: нижняя часть каждой виртуальной строки темнее

@@ -71,6 +71,8 @@ namespace Adilet
             private static readonly int CrtId = Shader.PropertyToID("_CrtParams");
             private static readonly int FadeId = Shader.PropertyToID("_FadeParams");
             private static readonly int FadeColorId = Shader.PropertyToID("_FadeColor");
+            private static readonly int ImpactId = Shader.PropertyToID("_ImpactParams");
+            private static readonly int Impact2Id = Shader.PropertyToID("_ImpactParams2");
 
             private readonly Material _material;
 
@@ -141,6 +143,13 @@ namespace Adilet
                 _material.SetVector(CrtId, new Vector4(settings.scanlines.value, settings.ditherScale.value, 0f, 0f));
                 _material.SetVector(FadeId, new Vector4(settings.whiteFade.value, 0f, 0f, 0f));
                 _material.SetColor(FadeColorId, settings.fadeColor.value);
+                Vector2 impactCenter = settings.impactCenter.value;
+                _material.SetVector(ImpactId, new Vector4(
+                    settings.impactFrame.value,
+                    settings.impactInvert.value ? 1f : 0f,
+                    settings.impactLow.value,
+                    settings.impactLines.value));
+                _material.SetVector(Impact2Id, new Vector4(impactCenter.x, impactCenter.y, settings.impactHigh.value, 0f));
                 // SetColor сам переводит цвет в линейное пространство
                 _material.SetColor(ToneColorId, settings.toneColor.value);
 

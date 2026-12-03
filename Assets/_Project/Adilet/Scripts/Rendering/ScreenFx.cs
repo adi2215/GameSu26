@@ -8,6 +8,7 @@ namespace Adilet
     /// Эффекты экрана из кода — без ручной настройки профилей:
     ///   ScreenFx.Pulse(radial: 0.25f, split: 12f, chromatic: 1f, motion: 1f, lens: -0.5f, white: 0.2f, duration: 0.8f, worldCenter: точка)
     ///   ScreenFx.FadeWhite(1f, 0.8f) / ScreenFx.FadeWhite(0f, 1.2f) — белый переход
+    ///   ScreenFx.ImpactFrames(3, 0.05f, worldCenter: точка) — импакт-кадры как в аниме (два тона, через раз негатив)
     /// Работает через свой Volume с высоким приоритетом: параметры включаются, только пока эффект идёт.
     /// В сцене нужен один объект с этим компонентом.
     /// </summary>
@@ -48,6 +49,12 @@ namespace Adilet
         private float _whiteTarget;
         private float _whiteSpeed = 1f;
 
+        private int _impactFramesLeft;
+        private float _impactTimer, _impactFrameTime;
+        private bool _impactInvert;
+        private float _impactLines;
+        private Vector2 _impactCenter = new(0.5f, 0.5f);
+
         /// <summary>Белый переход дошёл до цели.</summary>
         public static bool WhiteSettled => _instance == null || Mathf.Approximately(_instance._white, _instance._whiteTarget);
 
@@ -68,6 +75,25 @@ namespace Adilet
 
             if (radial > 0f)
                 _instance._radialCenter = WorldToScreenCenter(worldCenter);
+        }
+
+        /// <summary>
+        /// Импакт-кадры: frames смен картинки по frameTime секунд (реальное время), чередуя
+        /// «чернила на бумаге» и негатив. lines — сила радиальных линий скорости от worldCenter.
+        /// </summary>
+        public static void ImpactFrames(int frames = 3, float frameTime = 0.05f, bool startInverted = true,
+            float lines = 0.7f, Vector3? worldCenter = null)
+        {
+            if (_instance == null || frames <= 0)
+                return;
+
+            var fx = _instance;
+            fx._impactFramesLeft = frames;
+            fx._impactFrameTime = Mathf.Max(0.016f, frameTime);
+            fx._impactTimer = fx._impactFrameTime;
+            fx._impactInvert = startInverted;
+            fx._impactLines = Mathf.Clamp01(lines);
+            fx._impactCenter = WorldToScreenCenter(worldCenter);
         }
 
         public static void SetWhite(float value)
@@ -143,6 +169,27 @@ namespace Adilet
             Apply(_chromatic.intensity, _chromaticChannel.Value);
             Apply(_motionBlur.intensity, _motion.Value);
             Apply(_lens.intensity, _lensChannel.Value);
+
+            // Импакт-кадры: смена «чернила/негатив» каждые frameTime секунд
+            if (_impactFramesLeft > 0)
+            {
+                _impactTimer -= dt;
+                if (_impactTimer <= 0f)
+                {
+                    _impactFramesLeft--;
+                    _impactInvert = !_impactInvert;
+                    _impactTimer = _impactFrameTime;
+                }
+            }
+
+            bool impact = _impactFramesLeft > 0;
+            Apply(_stylized.impactFrame, impact ? 1f : 0f);
+            _stylized.impactInvert.overrideState = impact;
+            _stylized.impactInvert.value = _impactInvert;
+            _stylized.impactLines.overrideState = impact;
+            _stylized.impactLines.value = _impactLines;
+            _stylized.impactCenter.overrideState = impact;
+            _stylized.impactCenter.value = _impactCenter;
         }
 
         private static void Apply(ClampedFloatParameter parameter, float value)
