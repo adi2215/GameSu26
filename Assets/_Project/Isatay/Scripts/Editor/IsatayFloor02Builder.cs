@@ -13,14 +13,14 @@ namespace Isatay.EditorTools
     /// Этаж 1 кончается площадкой на крыше нижнего яруса Башни (y = 100.3, z ≈ 54) и Вратами этажа II,
     /// за которыми — второй ярус (радиус 50). Этот этаж стоит в ТЕХ ЖЕ мировых координатах:
     /// герой выходит из Врат в северной стене яруса (z = 50) на мост, мост ведёт на одну большую
-    /// платформу над бездной внутри Башни. Больше на этаже пока ничего нет.
+    /// платформу над бездной внутри Башни, от неё развилки мостов к другим платформам (IsatayFloor02Layout.cs).
     ///
     /// Всё как на этаже 1: те же материалы (M_F1_*), туман, свет, профиль пост-обработки, игрок TestPlayer,
     /// камера TopDownCamera, HUD, ScreenFx, падение в бездну. Файлы Адилета не меняются:
     /// материалы берутся только для чтения, профили копируются в Isatay/Settings.
     /// Сцена пересоздаётся целиком — правки делай здесь, а не в сцене.
     /// </summary>
-    public static class IsatayFloor02Builder
+    public static partial class IsatayFloor02Builder
     {
         private const string Root = "Assets/_Project/Isatay";
         private const string SettingsFolder = Root + "/Settings";
@@ -31,6 +31,9 @@ namespace Isatay.EditorTools
         private const string AdiletRoot = "Assets/_Project/Adilet";
         private const string AdiletMaterials = AdiletRoot + "/Art/Materials/";
         private const string AdiletFloorProfile = AdiletRoot + "/Settings/Adilet_Floor01Profile.asset";
+        private const string AdiletSprites = AdiletRoot + "/Art/Sprites";
+        private const string VelaPrefabPath = Root + "/Prefabs/Vela.prefab";
+        private const float VelaScale = 1.6f;   // как у Адилета (VelaHeroBuilder)
         private const string AdiletHitProfile = AdiletRoot + "/Settings/Adilet_HitFlashProfile.asset";
 
         // Координаты продолжают этаж 1 (центр Башни в 0,0,0)
@@ -49,6 +52,7 @@ namespace Isatay.EditorTools
             public Material Floor, FloorDark, Wall, Pillar, Accent, Chunk, Glow, DoorLeaf, DoorLight, Lantern, GateGlow, GateLantern;
             public Material Player, PlayerGlow, BlobShadow, TrailSlash, TrailDash;
             public Material Speck, GlowParticle, Smoke, DustPuff;
+            public Material FxGlow, FxOverlay, Ghost, Crystal, GlowRed;
         }
 
         [MenuItem("Tools/Isatay/Build Floor 02 (Platform)", false, 20)]
@@ -72,7 +76,8 @@ namespace Isatay.EditorTools
             BuildTierWall(m);
             var portal = BuildGate(m, out var portalLight);
             BuildBridge(m);
-            BuildPlatform(m);
+            var checkpoints = BuildPlatforms(m);
+            var puzzleTarget = BuildPuzzleAndBossGate(checkpoints, m);
             BuildAbyss(m, rng);
             BuildParticles(m);
             BuildImpactVfx(m);
@@ -80,8 +85,21 @@ namespace Isatay.EditorTools
             var spawn = CreateMarker("Spawn_Floor02", null, SpawnPoint, Quaternion.Euler(0f, 180f, 0f));
             var player = BuildPlayer(spawn.position, spawn.rotation, m, out var topDown);
 
-            // Системы — как на этаже 1
-            new GameObject("GameHud").AddComponent<GameHud>();
+            DressAsVela(player, m);
+            BuildGhosts(m);
+            BuildFlyuger(puzzleTarget, player.transform);
+
+            // Системы — как на этаже 1: HUD «под эффекты», портрет героини, музыка
+            var hud = new GameObject("GameHud");
+            var hudComponent = hud.AddComponent<GameHud>();
+            SetObject(hudComponent, "uiStylizeShader", Shader.Find("Hidden/Adilet/UiStylize"));
+            var portrait = hud.AddComponent<HeroPortrait>();
+            SetObjectArray(portrait, "frames", LoadPortraitFrames());
+
+            var music = new GameObject("Music");
+            music.AddComponent<AudioSource>();
+            var musicPlayer = music.AddComponent<MusicPlayer>();
+            SetFloat(musicPlayer, "fadeInTime", 1.5f); // музыка этажа 1 оборвалась на белом — быстро возвращаем
             var fx = new GameObject("ScreenFx");
             fx.AddComponent<Volume>();
             fx.AddComponent<ScreenFx>();
@@ -91,6 +109,19 @@ namespace Isatay.EditorTools
             SetObject(respawn, "player", player);
             SetObject(respawn, "defaultCheckpoint", spawn);
             SetFloat(respawn, "killY", FloorY - 15f);
+
+            // Упала — возвращаемся на последнюю платформу, где стояли
+            var tracker = new GameObject("Floor02Checkpoints").AddComponent<Floor02Checkpoints>();
+            var radii = new float[Pads.Length];
+            var centers = new Transform[Pads.Length];
+            for (int i = 0; i < Pads.Length; i++)
+            {
+                radii[i] = Pads[i].Radius;
+                centers[i] = checkpoints[i].parent;
+            }
+            SetObjectArray(tracker, "padCenters", centers);
+            SetObjectArray(tracker, "checkpoints", checkpoints);
+            SetFloatArray(tracker, "padRadii", radii);
 
             var arrival = new GameObject("Floor02Arrival").AddComponent<Floor02Arrival>();
             SetObject(arrival, "player", player);
@@ -145,16 +176,21 @@ namespace Isatay.EditorTools
                 GlowParticle = Get("M_Particle_Glow"),
                 Smoke = Get("M_F1_Smoke"),
                 DustPuff = Get("M_DustPuff"),
+                FxGlow = Get("M_FX_Glow"),
+                FxOverlay = Get("M_FX_GlowOverlay"),
+                Ghost = Get("M_FX_Ghost"),
+                Crystal = Get("M_F1_Crystal"),
+                GlowRed = Get("M_F1_GlowRed"),
             };
             if (ok)
             {
                 // Камера стоит за спиной героя — у Врат она снаружи кольца стен.
                 // У Адилета стена растворяется в 11 м от камеры; здесь нужна копия с радиусом побольше.
                 m.Wall = FadedCopy(m.Wall, "M_F2_Wall", 26f);
-                m.DoorLeaf = FadedCopy(m.DoorLeaf, "M_F2_DoorLeaf", 16f);
+                m.DoorLeaf = FadedCopy(m.DoorLeaf, "M_F2_DoorLeaf", 24f);
                 // Светящиеся детали Врат тоже у самой камеры
-                m.GateGlow = FadedCopy(m.Glow, "M_F2_GateGlow", 16f);
-                m.GateLantern = FadedCopy(m.Lantern, "M_F2_GateLantern", 16f);
+                m.GateGlow = FadedCopy(m.Glow, "M_F2_GateGlow", 24f);
+                m.GateLantern = FadedCopy(m.Lantern, "M_F2_GateLantern", 24f);
             }
             return ok;
         }
@@ -163,8 +199,7 @@ namespace Isatay.EditorTools
         {
             EnsureFolder(MaterialsFolder);
             string path = MaterialsFolder + "/" + name + ".mat";
-            AssetDatabase.DeleteAsset(path);
-            AssetDatabase.CopyAsset(AssetDatabase.GetAssetPath(source), path);
+            CopyAssetKeepGuid(AssetDatabase.GetAssetPath(source), path);
             var copy = AssetDatabase.LoadAssetAtPath<Material>(path);
             copy.SetFloat("_CameraFadeDistance", fadeDistance);
             copy.SetFloat("_CameraFadeRange", 4f);
@@ -313,43 +348,6 @@ namespace Isatay.EditorTools
                 CreateBlock(PrimitiveType.Cube, "Strut", root, new Vector3(x, FloorY - 21.5f, midZ), new Vector3(0.8f, 40f, 0.8f), m.Pillar, false);
         }
 
-        /// <summary>Единственная платформа этажа: круглая плита над бездной с кольцом рун.</summary>
-        private static void BuildPlatform(Mats m)
-        {
-            var root = new GameObject("Platform").transform;
-            root.position = PlatformCenter;
-
-            // Верх ровно на FloorY — стык с мостом без ступеньки
-            CreateBlock(PrimitiveType.Cylinder, "Deck", root, new Vector3(0f, -0.75f, 0f),
-                new Vector3(PlatformRadius * 2f, 0.75f, PlatformRadius * 2f), m.Floor, true);
-            CreateBlock(PrimitiveType.Cylinder, "Rim", root, new Vector3(0f, -1.1f, 0f),
-                new Vector3(PlatformRadius * 2f + 1f, 0.6f, PlatformRadius * 2f + 1f), m.FloorDark, false);
-            CreateBlock(PrimitiveType.Cylinder, "Underside", root, new Vector3(0f, -4f, 0f),
-                new Vector3(PlatformRadius * 1.4f, 2.5f, PlatformRadius * 1.4f), m.Pillar, false);
-            CreateBlock(PrimitiveType.Cylinder, "Keel", root, new Vector3(0f, -12f, 0f),
-                new Vector3(PlatformRadius * 0.6f, 6f, PlatformRadius * 0.6f), m.Pillar, false);
-
-            // Тёмный круг-инкрустация и кольцо рун
-            CreateBlock(PrimitiveType.Cylinder, "Inlay", root, new Vector3(0f, 0.005f, 0f), new Vector3(13f, 0.005f, 13f), m.FloorDark, false);
-            CreateBlock(PrimitiveType.Cylinder, "InlayCenter", root, new Vector3(0f, 0.01f, 0f), new Vector3(10.5f, 0.005f, 10.5f), m.Floor, false);
-            for (int i = 0; i < 16; i++)
-            {
-                float angle = i * Mathf.PI * 2f / 16f;
-                var rune = CreateBlock(PrimitiveType.Cube, "Rune_" + i, root, Dir(angle) * 5.9f + Vector3.up * 0.03f,
-                    new Vector3(0.14f, 0.05f, 1f), m.Glow, false);
-                rune.transform.localRotation = Quaternion.Euler(0f, angle * Mathf.Rad2Deg + 90f, 0f);
-            }
-
-            // Светящаяся кромка по краю
-            for (int i = 0; i < 24; i++)
-            {
-                float angle = (i + 0.5f) * Mathf.PI * 2f / 24f;
-                var seg = CreateBlock(PrimitiveType.Cube, "EdgeGlow_" + i, root, Dir(angle) * (PlatformRadius - 0.35f) + Vector3.up * 0.02f,
-                    new Vector3(PlatformRadius * 2f * Mathf.PI / 24f * 0.55f, 0.04f, 0.1f), m.Glow, false);
-                seg.transform.localRotation = Quaternion.Euler(0f, angle * Mathf.Rad2Deg, 0f);
-            }
-        }
-
         /// <summary>Бездна внутри Башни под платформой и парящие глыбы — фон, как на этаже 1.</summary>
         private static void BuildAbyss(Mats m, System.Random rng)
         {
@@ -360,7 +358,10 @@ namespace Isatay.EditorTools
                 float angle = Range(rng, 0f, Mathf.PI * 2f);
                 float radius = Range(rng, 8f, TierRadius - 6f);
                 Vector3 position = Dir(angle) * radius + Vector3.up * (FloorY + Range(rng, -55f, -10f));
-                CreateChunk(root, "Chunk_" + i, position, Range(rng, 2f, 8f), m, rng);
+                float size = Range(rng, 2f, 8f);
+                if (IsNearWalkway(position, size))
+                    continue;
+                CreateChunk(root, "Chunk_" + i, position, size, m, rng);
             }
 
             // Глыбы выше платформы, у стен — масштаб яруса
@@ -370,7 +371,10 @@ namespace Isatay.EditorTools
                 if (Mathf.Abs(Mathf.DeltaAngle(angle * Mathf.Rad2Deg, 0f)) < 30f)
                     angle += Mathf.PI; // не загораживать Врата и камеру за спиной героя
                 Vector3 position = Dir(angle) * Range(rng, 32f, TierRadius - 5f) + Vector3.up * (FloorY + Range(rng, 8f, 45f));
-                CreateChunk(root, "HighChunk_" + i, position, Range(rng, 3f, 7f), m, rng);
+                float size = Range(rng, 3f, 7f);
+                if (IsNearWalkway(position, size))
+                    continue;
+                CreateChunk(root, "HighChunk_" + i, position, size, m, rng);
             }
 
             // Колонны из бездны
@@ -379,9 +383,13 @@ namespace Isatay.EditorTools
                 float angle = (i + Range(rng, 0f, 0.5f)) * Mathf.PI * 2f / 10f;
                 float height = Range(rng, 30f, 60f);
                 float top = FloorY + Range(rng, -16f, -5f);
+                float width = Range(rng, 3f, 6f);
+                Vector3 columnTop = Dir(angle) * Range(rng, 26f, TierRadius - 6f) + Vector3.up * top;
+                if (IsNearWalkway(columnTop, width))
+                    continue;
                 var column = CreateBlock(PrimitiveType.Cube, "AbyssColumn_" + i, root,
-                    Dir(angle) * Range(rng, 26f, TierRadius - 6f) + Vector3.up * (top - height * 0.5f),
-                    new Vector3(Range(rng, 3f, 6f), height, Range(rng, 3f, 6f)), m.Pillar, false);
+                    columnTop + Vector3.down * (height * 0.5f),
+                    new Vector3(width, height, width), m.Pillar, false);
                 column.transform.rotation = Quaternion.Euler(0f, Range(rng, 0f, 90f), 0f);
             }
 
@@ -712,6 +720,143 @@ namespace Isatay.EditorTools
             return player;
         }
 
+        /// <summary>
+        /// Вела вместо капсулы — так же, как на этаже 1 (Adilet VelaHeroBuilder.DressAsVela):
+        /// префаб в Visual (×1.6), VelaAnimator выключен (анимациями управляет TestPlayer), дуло для пуль, супер-атака на Q.
+        /// </summary>
+        private static void DressAsVela(TestPlayer player, Mats m)
+        {
+            var laser = player.gameObject.AddComponent<VelaSuperLaser>();
+            SetObject(laser, "glowMaterial", m.FxGlow);
+            SetObject(laser, "overlayMaterial", m.FxOverlay);
+            // Ульта копится душами призраков, а не таймером: полоску рисует SoulCharge, лазер включает он же
+            SetBool(laser, "showMeter", false);
+            player.gameObject.AddComponent<SoulCharge>();
+
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(VelaPrefabPath);
+            if (prefab == null)
+            {
+                Debug.LogWarning("[Isatay] Нет " + VelaPrefabPath + " — герой остаётся капсулой. Сначала Tools → Isatay → Setup Vela Character.");
+                return;
+            }
+
+            var visual = player.transform.Find("Visual");
+            for (int i = visual.childCount - 1; i >= 0; i--)
+                Object.DestroyImmediate(visual.GetChild(i).gameObject);
+
+            var vela = (GameObject)PrefabUtility.InstantiatePrefab(prefab, visual);
+            vela.name = "Vela";
+            var controller = player.GetComponent<CharacterController>();
+            vela.transform.localPosition = new Vector3(0f, -controller.skinWidth, 0f);
+            vela.transform.localRotation = Quaternion.identity;
+            vela.transform.localScale = Vector3.one * VelaScale;
+
+            var driver = vela.GetComponent<VelaAnimator>();
+            if (driver != null)
+                driver.enabled = false;
+
+            var animator = vela.GetComponent<Animator>();
+            if (animator != null)
+            {
+                animator.applyRootMotion = false;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            }
+
+            Transform muzzle = null;
+            foreach (var t in vela.GetComponentsInChildren<Transform>(true))
+                if (t.name == "Muzzle")
+                    muzzle = t;
+
+            SetObject(player, "animator", animator);
+            SetObject(player, "muzzle", muzzle);
+
+            var blob = player.transform.Find("BlobShadow");
+            if (blob != null)
+                blob.localScale = new Vector3(1.8f, 1.8f, 1f);
+        }
+
+        /// <summary>Кадры портрета героини (Адилет, Art/Sprites/Vela_Idle_*) — только чтение.</summary>
+        private static Object[] LoadPortraitFrames()
+        {
+            if (!AssetDatabase.IsValidFolder(AdiletSprites))
+                return new Object[0];
+            var paths = new System.Collections.Generic.List<string>();
+            foreach (string guid in AssetDatabase.FindAssets("t:Texture2D", new[] { AdiletSprites }))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (System.IO.Path.GetFileName(path).StartsWith("Vela_Idle_", System.StringComparison.Ordinal) && !paths.Contains(path))
+                    paths.Add(path);
+            }
+            paths.Sort(System.StringComparer.Ordinal);
+            var frames = new System.Collections.Generic.List<Object>();
+            foreach (string path in paths)
+            {
+                var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+                if (texture != null)
+                    frames.Add(texture);
+            }
+            if (frames.Count == 0)
+                Debug.LogWarning("[Isatay] Не нашёл кадры портрета Vela_Idle_* у Адилета — окошко будет без портрета.");
+            return frames.ToArray();
+        }
+
+        /// <summary>Души Башни на платформе — как наверху у Врат на этаже 1.</summary>
+        private static void BuildGhosts(Mats m)
+        {
+            var root = new GameObject("Ghosts").transform;
+            // Души стоят кучками. Каждая — точка-спавнер с неактивным шаблоном призрака (Ghost Адилета + GhostSoul).
+            // Подошла героиня — души из кучки вереницей тянутся к ней и вселяются, каждая даёт 10 % ульты;
+            // через 30 с на месте вселившейся появляется новая.
+            var tints = new[] { new Color(1f, 1f, 1f, 0.93f), new Color(0.98f, 0.98f, 1f, 0.93f), new Color(1f, 0.99f, 0.97f, 0.93f) };
+            int index = 0;
+            void Spawn(string name, Vector3 anchor)
+            {
+                var point = new GameObject(name);
+                point.transform.SetParent(root, false);
+                point.transform.position = anchor;
+                var go = new GameObject(name + " (Template)");
+                go.transform.SetParent(point.transform, false);
+                go.SetActive(false);
+                var ghost = go.AddComponent<Ghost>();
+                SetObject(ghost, "bodyMaterial", m.Ghost);
+                SetObject(ghost, "scrapMaterial", null);
+                SetObject(ghost, "shadowMaterial", m.BlobShadow);
+                SetFloat(ghost, "size", 0.7f);
+                SetColor(ghost, "tint", tints[index++ % tints.Length]);
+                SetFloat(ghost, "wanderRadius", 0.45f);              // держатся кучкой
+                SetVector2(ghost, "heightRange", new Vector2(1.4f, 2.9f));
+                SetFloat(ghost, "curiosityRadius", 0f);              // не разлетаются навстречу — их тянет магнит GhostSoul
+                go.AddComponent<GhostSoul>();
+                var spawner = point.AddComponent<GhostSoulSpawner>();
+                SetObject(spawner, "template", go);
+                SetFloat(spawner, "respawnDelay", 30f);
+            }
+
+            void Cluster(string name, Vector3 center, int count)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    float angle = (i * 360f / count + 17f * index) * Mathf.Deg2Rad;
+                    float r = count > 1 ? 1.1f + 0.25f * (i % 2) : 0f;
+                    Spawn($"{name}_{i}", center + Dir(angle) * r);
+                }
+            }
+
+            Cluster("Souls_Bridge", new Vector3(-1.2f, FloorY, 40f), 3); // в 6.5 м от точки прибытия
+            Cluster("Souls_Center_W", PlatformCenter + new Vector3(-9f, 0f, 5f), 5);
+            Cluster("Souls_Center_E", PlatformCenter + new Vector3(9f, 0f, -6f), 4);
+            // Кучка на каждой дальней платформе — манят свернуть в развилку
+            foreach (var pad in Pads)
+            {
+                if (pad.Decor == Decor.Fork || pad.Decor == Decor.CentralRunes || pad.Decor == Decor.Arena)
+                    continue;
+                if (pad.Decor == Decor.Puzzle)
+                    Cluster("Souls_" + pad.Name, pad.Center + new Vector3(9.5f, 0f, 0f), 4); // сбоку от доски
+                else
+                    Cluster("Souls_" + pad.Name, pad.Center + new Vector3(1.5f, 0f, 1.5f), pad.Radius < 5f ? 3 : 4);
+            }
+        }
+
         private static TrailRenderer CreateTrail(GameObject go, Material material, float time, float width)
         {
             var trail = go.AddComponent<TrailRenderer>();
@@ -766,9 +911,25 @@ namespace Isatay.EditorTools
                 return AssetDatabase.LoadAssetAtPath<VolumeProfile>(destination);
             }
 
-            AssetDatabase.DeleteAsset(destination);
-            AssetDatabase.CopyAsset(source, destination);
+            CopyAssetKeepGuid(source, destination);
             return AssetDatabase.LoadAssetAtPath<VolumeProfile>(destination);
+        }
+
+        /// <summary>
+        /// Копия ассета, у которой GUID не меняется между пересборками (иначе каждый раз меняются .meta и ссылки в git):
+        /// в первый раз — CopyAsset, дальше — перезапись содержимого файла и переимпорт.
+        /// </summary>
+        private static void CopyAssetKeepGuid(string source, string destination)
+        {
+            if (AssetDatabase.LoadMainAssetAtPath(destination) == null)
+            {
+                AssetDatabase.CopyAsset(source, destination);
+                return;
+            }
+
+            string projectRoot = System.IO.Directory.GetParent(Application.dataPath).FullName;
+            System.IO.File.Copy(System.IO.Path.Combine(projectRoot, source), System.IO.Path.Combine(projectRoot, destination), true);
+            AssetDatabase.ImportAsset(destination, ImportAssetOptions.ForceUpdate);
         }
 
         // =====================================================================
@@ -835,10 +996,65 @@ namespace Isatay.EditorTools
             so.ApplyModifiedPropertiesWithoutUndo();
         }
 
+        private static void SetBool(Object target, string field, bool value)
+        {
+            var so = new SerializedObject(target);
+            so.FindProperty(field).boolValue = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
         private static void SetFloat(Object target, string field, float value)
         {
             var so = new SerializedObject(target);
             so.FindProperty(field).floatValue = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SetVector2(Object target, string field, Vector2 value)
+        {
+            var so = new SerializedObject(target);
+            so.FindProperty(field).vector2Value = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SetColor(Object target, string field, Color value)
+        {
+            var so = new SerializedObject(target);
+            so.FindProperty(field).colorValue = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SetObjectArray(Object target, string field, Object[] values)
+        {
+            var so = new SerializedObject(target);
+            var property = so.FindProperty(field);
+            property.arraySize = values.Length;
+            for (int i = 0; i < values.Length; i++)
+                property.GetArrayElementAtIndex(i).objectReferenceValue = values[i];
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SetString(Object target, string field, string value)
+        {
+            var so = new SerializedObject(target);
+            so.FindProperty(field).stringValue = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SetVector3(Object target, string field, Vector3 value)
+        {
+            var so = new SerializedObject(target);
+            so.FindProperty(field).vector3Value = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SetFloatArray(Object target, string field, float[] values)
+        {
+            var so = new SerializedObject(target);
+            var property = so.FindProperty(field);
+            property.arraySize = values.Length;
+            for (int i = 0; i < values.Length; i++)
+                property.GetArrayElementAtIndex(i).floatValue = values[i];
             so.ApplyModifiedPropertiesWithoutUndo();
         }
 
