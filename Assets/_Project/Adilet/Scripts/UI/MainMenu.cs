@@ -403,6 +403,7 @@ namespace Adilet
 
         private void Play()
         {
+            RunStats.Reset(); // время забега — с «Играть»
             _page = Page.Leaving;
             _leaveTime = Time.unscaledTime;
             ScreenFx.Pulse(radial: 0.15f, split: 6f, chromatic: 0.6f, white: 0.25f, duration: 0.8f);

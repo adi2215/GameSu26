@@ -17,8 +17,9 @@ namespace Adilet
     ///   3 — Великий крест: один огромный меч, рукава через всю арену — уходи по диагонали;
     ///   4 — Сферы: веер золотых сфер (передышка между дождями).
     /// Фаза 2 (меньше 50% ОЗ): мечей больше, метки короче, сразу Великий крест.
-    /// Клавиши для проверки: 1–4 — узор сразу, R — бой заново, K — победить. Погибла героиня — встаёт у входа,
-    /// ОЗ босса не восстанавливается.
+    /// Клавиши для проверки (debugKeys, в прото-сцене): 1–4 — узор сразу, R — бой заново, K — победить.
+    /// Погибла героиня — встаёт у входа (playerSpawn), ОЗ босса не восстанавливается.
+    /// На этаже 3 (финал, Floor03Finale): без клавиш, на входе в бой закрывается барьер (entryBarrier), после победы — событие Defeated.
     /// </summary>
     [RequireComponent(typeof(Health))]
     public class AngelBoss : MonoBehaviour, IBossBar
@@ -36,6 +37,15 @@ namespace Adilet
         [Tooltip("Бой начнётся, когда героиня подойдёт ближе (м).")]
         [SerializeField] private float startDistance = 30f;
         [SerializeField] private float startDelay = 1.5f;
+        [Tooltip("Барьер на входе: включается, когда бой начался, и выключается после победы.")]
+        [SerializeField] private GameObject entryBarrier;
+
+        [Header("Тексты")]
+        [SerializeField] private string startHint = "Уклоняйся от крестов: бег или рывок (Space).   1–4 — атаки,  R — заново,  K — победить";
+        [SerializeField] private string victoryTitle = "СЕРАФИМ ПОВЕРЖЕН";
+        [SerializeField] private string victorySubtitle = "R — сразиться снова";
+        [Tooltip("Клавиши проверки 1–4, R, K (для прото-сцены).")]
+        [SerializeField] private bool debugKeys = true;
 
         [Header("Тело")]
         [SerializeField] private float hoverHeight = 4.2f;
@@ -54,6 +64,11 @@ namespace Adilet
         [SerializeField] private float telegraphTime = 1.25f;
         [Tooltip("Запас к зоне креста — примерно радиус героини.")]
         [SerializeField] private float hitPadding = 0.35f;
+        [Tooltip("Сколько мечей в «Линии» (в ярости +2).")]
+        [SerializeField] private int lineCount = 9;
+        [SerializeField] private float lineSpacing = 3f;
+        [Tooltip("Длина рукава Великого креста.")]
+        [SerializeField] private float grandArmLength = 16f;
 
         [Header("Сферы")]
         [SerializeField] private float orbDamage = 10f;
@@ -70,6 +85,9 @@ namespace Adilet
         public int PhaseIndex { get; private set; }
         public float GetPhaseThreshold(int index) => index <= 0 ? 1f : 0.5f;
         public string BarTitle => title;
+
+        /// <summary>Серафим побеждён (после взрыва-креста).</summary>
+        public event System.Action Defeated;
 
         // --- Для мечей
         public TestPlayer Player => player;
@@ -178,7 +196,7 @@ namespace Adilet
         private void DebugKeys()
         {
             var keyboard = Keyboard.current;
-            if (keyboard == null || MainMenu.IsOpen)
+            if (!debugKeys || keyboard == null || MainMenu.IsOpen)
                 return;
             if (keyboard.digit1Key.wasPressedThisFrame) _forced = Pattern.Hunt;
             if (keyboard.digit2Key.wasPressedThisFrame) _forced = Pattern.Line;
@@ -205,8 +223,11 @@ namespace Adilet
 
             yield return new WaitForSeconds(startDelay);
             FightStarted = true;
+            if (entryBarrier != null)
+                entryBarrier.SetActive(true);
             GameHud.ShowBossCard(title, subtitle, 2.6f);
-            GameHud.ShowHint("Уклоняйся от крестов: бег или рывок (Space).   1–4 — атаки,  R — заново,  K — победить", 9f);
+            if (!string.IsNullOrEmpty(startHint))
+                GameHud.ShowHint(startHint, 9f);
             ScreenFx.Pulse(radial: 0.1f, split: 8f, chromatic: 0.8f, duration: 0.6f, worldCenter: transform.position + Vector3.up * hoverHeight);
             yield return new WaitForSeconds(1.6f);
 
@@ -305,18 +326,18 @@ namespace Adilet
             Vector3 toPlayer = Flat(player.transform.position - transform.position);
             if (toPlayer.sqrMagnitude < 0.01f)
                 toPlayer = Vector3.forward;
-            LaunchLine(player.transform.position, Vector3.Cross(Vector3.up, toPlayer.normalized), rage ? 11 : 9);
+            LaunchLine(player.transform.position, Vector3.Cross(Vector3.up, toPlayer.normalized), lineCount + (rage ? 2 : 0));
             if (rage)
             {
                 yield return new WaitForSeconds(1.2f);
-                LaunchLine(PredictPlayer(0.3f), toPlayer.normalized, 9);
+                LaunchLine(PredictPlayer(0.3f), toPlayer.normalized, lineCount);
             }
             yield return new WaitForSeconds(Speed(telegraphTime) + 0.9f);
         }
 
         private void LaunchLine(Vector3 through, Vector3 along, int count)
         {
-            const float spacing = 3f;
+            float spacing = lineSpacing;
             float yaw = Mathf.Atan2(along.x, along.z) * Mathf.Rad2Deg;
             Vector3 start = through - along * spacing * (count - 1) * 0.5f;
             for (int i = 0; i < count; i++)
@@ -336,7 +357,7 @@ namespace Adilet
             yield return Charge(1f, 1.6f);
             Vector3 target = player.transform.position;
             float yaw = CameraYaw();
-            LaunchCross(target, yaw, 3.2f, 16f, 1.5f, grandDamage, 2.2f, Speed(1.7f), 0f, true);
+            LaunchCross(target, yaw, 3.2f, grandArmLength, 1.5f, grandDamage, 2.2f, Speed(1.7f), 0f, true);
             if (rage)
             {
                 for (int i = 0; i < 4; i++)
@@ -460,7 +481,10 @@ namespace Adilet
             TopDownCamera.Shake(1.4f);
             if (_visual != null)
                 _visual.gameObject.SetActive(false);
-            GameHud.ShowTitle("СЕРАФИМ ПОВЕРЖЕН", "R — сразиться снова", 4f);
+            if (entryBarrier != null)
+                entryBarrier.SetActive(false);
+            GameHud.ShowTitle(victoryTitle, victorySubtitle, 4f);
+            Defeated?.Invoke();
         }
 
         /// <summary>R: полное здоровье боссу и героине, героиня — у входа, мечи исчезают, бой сначала.</summary>
@@ -476,6 +500,8 @@ namespace Adilet
             _health.ResetHealth();
             if (_visual != null)
                 _visual.gameObject.SetActive(true);
+            if (entryBarrier != null)
+                entryBarrier.SetActive(false);
             if (player != null && playerSpawn != null)
                 player.ResetPlayer(playerSpawn.position, playerSpawn.rotation);
             _respawning = false;
