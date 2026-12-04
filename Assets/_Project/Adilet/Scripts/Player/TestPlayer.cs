@@ -127,6 +127,8 @@ namespace Adilet
         public event System.Action<Vector3> DashStarted;
         /// <summary>Рывок кончился: направление и «дошёл до конца» (false — прервали ударом, лифтом и т.п.).</summary>
         public event System.Action<Vector3, bool> DashEnded;
+        /// <summary>Выстрел (для прицела-курсора: короткая «отдача»).</summary>
+        public event System.Action Shot;
 
         /// <summary>Точка вылета снарядов: дуло пушки или точка перед игроком.</summary>
         public Vector3 MuzzlePosition =>
@@ -788,20 +790,39 @@ namespace Adilet
             _shotTimer = shotCooldown;
 
             bool fromMouse = _shoot.activeControl != null && _shoot.activeControl.device is Mouse;
-            Vector3 direction = GetAttackDirection(fromMouse);
 
             // Дуло в локальных координатах до разворота — после разворота пуля вылетит из нового положения пушки
             Vector3 muzzleLocal = muzzle != null
                 ? transform.InverseTransformPoint(muzzle.position)
                 : new Vector3(0f, 1.1f, 0.7f);
+            // С мышью: пуля летит прямо в то, что под прицелом (враг, кристалл, колонна, точка пола);
+            // курсор в пустоте — горизонтально через точку под курсором на высоте дула
+            Vector3 target = Vector3.zero;
+            bool surface = false;
+            if (!fromMouse || !TryAimFromMuzzle(muzzleLocal, out var direction, out target, out surface))
+            {
+                direction = GetAttackDirection(fromMouse);
+                surface = false;
+            }
             transform.rotation = Quaternion.LookRotation(direction);
             Vector3 origin = transform.TransformPoint(muzzleLocal);
+
+            Vector3 aim = direction;
+            if (surface)
+            {
+                Vector3 toTarget = target - origin;
+                Vector3 flat = new(toTarget.x, 0f, toTarget.z);
+                // Курсор почти у пушки — наклон был бы слишком крутым, стреляем ровно
+                if (flat.sqrMagnitude > 1f)
+                    aim = toTarget.normalized;
+            }
+
             int count = 1 + Mathf.Max(0, _extraShots);
             for (int i = 0; i < count; i++)
             {
                 // Один снаряд — прямо; несколько — веером
                 float angle = count > 1 ? (i - (count - 1) * 0.5f) * multiShotSpread : 0f;
-                Vector3 shotDirection = Quaternion.Euler(0f, angle, 0f) * direction;
+                Vector3 shotDirection = Quaternion.Euler(0f, angle, 0f) * aim;
                 Projectile.Spawn(origin, shotDirection * shotSpeed, gameObject, _health.Team, shotDamage, shotRadius,
                     shotLifetime, projectileMaterial, projectileTrailMaterial, shotColor, new Vector3(0.22f, 0.22f, 0.6f));
             }
@@ -809,6 +830,7 @@ namespace Adilet
             ImpactVfx.Hit(origin, direction, shotColor, 4);
             MuzzleFlash(origin, direction);
             PlayShootAnimation();
+            Shot?.Invoke();
             PunchVisual(new Vector3(0.92f, 1.05f, 0.85f));
             _planarVelocity -= direction * 1.5f; // лёгкая отдача
         }
@@ -834,8 +856,18 @@ namespace Adilet
                 animator.SetTrigger(ShootHash);
         }
 
-        /// <summary>Куда целится игрок: к курсору мыши, иначе по стику/WASD, иначе вперёд.</summary>
-        public Vector3 GetAimDirection() => GetAttackDirection(true);
+        /// <summary>
+        /// Куда целится игрок: к курсору мыши (с поправкой на дуло — луч из пушки проходит через точку под курсором),
+        /// иначе по стику/WASD, иначе вперёд.
+        /// </summary>
+        public Vector3 GetAimDirection()
+        {
+            Vector3 muzzleLocal = transform.InverseTransformPoint(MuzzlePosition);
+            return TryAimFromMuzzle(muzzleLocal, out var aimed, out _, out _) ? aimed : GetAttackDirection(true);
+        }
+
+        /// <summary>Курсор наведён на живого врага или мишень (прицел краснеет).</summary>
+        public bool CursorOnEnemy => RaycastCursor(out _, out bool enemy) && enemy;
 
         /// <summary>Повернуться к направлению не быстрее maxDegreesPerSecond.</summary>
         public void FaceDirection(Vector3 direction, float maxDegreesPerSecond)
@@ -999,24 +1031,143 @@ namespace Adilet
             return transform.forward;
         }
 
+        /// <summary>Высота, на которой летят пули (дуло).</summary>
+        private float AimHeight => MuzzlePosition.y;
+
+        private static readonly RaycastHit[] AimHits = new RaycastHit[32];
+        private int _cursorFrame = -1;
+        private bool _cursorHit, _cursorOnEnemy;
+        private Vector3 _cursorHitPoint;
+
+        private bool TryGetMouseRay(out Ray ray)
+        {
+            ray = default;
+            var mouse = Mouse.current;
+            if (mouse == null)
+                return false;
+            if (_camera == null || !_camera.isActiveAndEnabled)
+                _camera = Camera.main;
+            if (_camera == null)
+                return false;
+            ray = _camera.ScreenPointToRay(mouse.position.ReadValue());
+            return true;
+        }
+
+        /// <summary>
+        /// Точка под курсором на заданной высоте (плоскость). Раньше луч мыши упирался в пол под ногами, а пули летят
+        /// на высоте дула (~2 м у крупной Велы) — сверху под углом это давало сдвиг.
+        /// </summary>
+        public bool TryGetCursorPoint(float height, out Vector3 point)
+        {
+            point = Vector3.zero;
+            if (!TryGetMouseRay(out var ray))
+                return false;
+            var plane = new Plane(Vector3.up, new Vector3(0f, height, 0f));
+            if (!plane.Raycast(ray, out float enter))
+                return false;
+            point = ray.GetPoint(enter);
+            return true;
+        }
+
+        /// <summary>
+        /// Что именно под курсором (один раз за кадр): враг, мишень, колонна, пол — точка на поверхности.
+        /// Пропускаем саму героиню, невидимые стены, то, что у камеры растворяется (ближе ~12 м), бездну внизу и небо.
+        /// </summary>
+        private bool RaycastCursor(out Vector3 point, out bool enemy)
+        {
+            if (_cursorFrame != Time.frameCount)
+            {
+                _cursorFrame = Time.frameCount;
+                _cursorHit = _cursorOnEnemy = false;
+                if (TryGetMouseRay(out var ray))
+                {
+                    float near = Mathf.Min(12f, Vector3.Distance(ray.origin, transform.position) - 2f);
+                    int count = Physics.RaycastNonAlloc(ray, AimHits, 400f, ~0, QueryTriggerInteraction.Ignore);
+                    float best = float.MaxValue;
+                    for (int i = 0; i < count; i++)
+                    {
+                        var hit = AimHits[i];
+                        var hitCollider = hit.collider;
+                        if (hitCollider == null || hit.distance >= best || hit.distance < near)
+                            continue;
+                        if (hitCollider.transform.root == transform.root)
+                            continue;
+                        float height = hit.point.y - transform.position.y;
+                        if (height < -1.5f || height > 8f)
+                            continue;
+
+                        var damageable = hitCollider.GetComponentInParent<IDamageable>();
+                        bool isEnemy = damageable != null && damageable.IsAlive && damageable.Team != _health.Team;
+                        if (!isEnemy && hitCollider.GetComponentInParent<Renderer>() == null)
+                            continue; // невидимая стена
+
+                        best = hit.distance;
+                        _cursorHit = true;
+                        _cursorHitPoint = hit.point;
+                        _cursorOnEnemy = isEnemy;
+                    }
+                }
+            }
+
+            point = _cursorHitPoint;
+            enemy = _cursorOnEnemy;
+            return _cursorHit;
+        }
+
+        /// <summary>
+        /// Точка прицела: то, что под курсором (surface = true — стрелять прямо в неё), иначе — точка под курсором
+        /// на высоте planeHeight (пуля пройдёт через курсор горизонтально).
+        /// </summary>
+        private bool TryGetAimTarget(float planeHeight, out Vector3 target, out bool surface)
+        {
+            surface = RaycastCursor(out target, out _);
+            return surface || TryGetCursorPoint(planeHeight, out target);
+        }
+
         private bool TryGetMouseAim(out Vector3 direction)
         {
             direction = Vector3.zero;
-            var mouse = Mouse.current;
-            if (mouse == null || _camera == null)
+            if (!TryGetAimTarget(AimHeight, out var point, out _))
                 return false;
 
-            Ray ray = _camera.ScreenPointToRay(mouse.position.ReadValue());
-            var ground = new Plane(Vector3.up, transform.position);
-            if (!ground.Raycast(ray, out float enter))
-                return false;
-
-            Vector3 delta = ray.GetPoint(enter) - transform.position;
+            Vector3 delta = point - transform.position;
             delta.y = 0f;
             if (delta.sqrMagnitude < 0.01f)
                 return false;
 
             direction = delta.normalized;
+            return true;
+        }
+
+        /// <summary>
+        /// Поворот для выстрела: пуля из дула (оно сбоку и выше центра) должна прийти в точку под прицелом.
+        /// Дуло поворачивается вместе с героиней, поэтому направление уточняется за несколько шагов.
+        /// </summary>
+        private bool TryAimFromMuzzle(Vector3 muzzleLocal, out Vector3 direction, out Vector3 target, out bool surface)
+        {
+            direction = Vector3.zero;
+            Vector3 scaledMuzzle = Vector3.Scale(transform.lossyScale, muzzleLocal);
+            if (!TryGetAimTarget(transform.position.y + scaledMuzzle.y, out target, out surface))
+                return false;
+
+            Vector3 dir = target - transform.position;
+            dir.y = 0f;
+            if (dir.sqrMagnitude < 0.01f)
+                return false;
+            dir.Normalize();
+
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 origin = transform.position + Quaternion.LookRotation(dir) * scaledMuzzle;
+                Vector3 toTarget = target - origin;
+                toTarget.y = 0f;
+                // Курсор почти на самой пушке — точнее не станет, оставляем последнее направление
+                if (toTarget.sqrMagnitude < 0.36f)
+                    break;
+                dir = toTarget.normalized;
+            }
+
+            direction = dir;
             return true;
         }
 

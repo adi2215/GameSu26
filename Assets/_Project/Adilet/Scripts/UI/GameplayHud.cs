@@ -18,8 +18,9 @@ namespace Adilet
         [SerializeField] private string heroName = "Вела";
 
         [Header("Босс")]
-        [Tooltip("Пусто — найдётся сам (первый босс в бою).")]
+        [Tooltip("Пусто — найдётся сам (первый босс в бою: BossBrain или AngelBoss).")]
         [SerializeField] private BossBrain boss;
+        [Tooltip("Имя над полосой, если босс не задаёт своё.")]
         [SerializeField] private string bossName = "СЛИЗЕНЬ";
 
         [Header("Цвета")]
@@ -34,6 +35,8 @@ namespace Adilet
         private float _shown, _trail, _trailDelay, _last = -1f, _hurt, _heal;
         private float _bossShown, _bossTrail, _bossTrailDelay, _bossLast = -1f, _bossAppear, _bossHit;
         private float _alpha, _soulFlash;
+        private IBossBar _bar;
+        private float _nextBossSearch;
         private int _lastSouls = -1;
 
         private Texture2D _fade;
@@ -105,18 +108,24 @@ namespace Adilet
             }
             _soulFlash = Mathf.MoveTowards(_soulFlash, 0f, dt * 1.8f);
 
-            // --- Босс
-            if (boss == null || !boss.gameObject.activeInHierarchy)
+            // --- Босс (Слизень, ангел — любой IBossBar)
+            if (!Exists(_bar) && boss != null)
+                _bar = boss;
+            if ((!Exists(_bar) || !_bar.gameObject.activeInHierarchy || !_bar.FightStarted || _bar.IsDead) &&
+                Time.unscaledTime >= _nextBossSearch)
             {
-                foreach (var candidate in FindObjectsByType<BossBrain>(FindObjectsSortMode.None))
-                    if (candidate.FightStarted && !candidate.IsDead) { boss = candidate; break; }
+                _nextBossSearch = Time.unscaledTime + 0.5f;
+                var found = FindFightingBoss();
+                if (found != null)
+                    _bar = found;
             }
-            bool bossActive = boss != null && boss.gameObject.activeInHierarchy && boss.FightStarted && !boss.IsDead &&
-                              boss.Health != null && !GameHud.LetterboxOn;
+            var bar = Exists(_bar) ? _bar : null;
+            bool bossActive = bar != null && bar.gameObject.activeInHierarchy && bar.FightStarted && !bar.IsDead &&
+                              bar.Health != null && !GameHud.LetterboxOn;
             _bossAppear = Mathf.MoveTowards(_bossAppear, bossActive ? 1f : 0f, dt * 3f);
-            if (boss != null && boss.Health != null)
+            if (bar != null && bar.Health != null)
             {
-                float current = boss.Health.Current;
+                float current = bar.Health.Current;
                 if (_bossLast < 0f)
                     _bossLast = _bossShown = _bossTrail = current;
                 if (current < _bossLast - 0.01f)
@@ -129,11 +138,11 @@ namespace Adilet
                     _bossTrail = current; // сброс боя
                 }
                 _bossLast = current;
-                _bossShown = Mathf.MoveTowards(_bossShown, current, boss.Health.Max * 3f * dt);
+                _bossShown = Mathf.MoveTowards(_bossShown, current, bar.Health.Max * 3f * dt);
                 if (_bossTrailDelay > 0f)
                     _bossTrailDelay -= dt;
                 else
-                    _bossTrail = Mathf.MoveTowards(_bossTrail, current, boss.Health.Max * 0.35f * dt);
+                    _bossTrail = Mathf.MoveTowards(_bossTrail, current, bar.Health.Max * 0.35f * dt);
                 _bossTrail = Mathf.Max(_bossTrail, _bossShown);
             }
             _bossHit = Mathf.MoveTowards(_bossHit, 0f, dt * 4f);
@@ -307,8 +316,23 @@ namespace Adilet
             }
         }
 
+        private static bool Exists(IBossBar candidate) => candidate is Object unityObject && unityObject != null;
+
+        /// <summary>Первый босс, с которым идёт бой.</summary>
+        private static IBossBar FindFightingBoss()
+        {
+            foreach (var candidate in FindObjectsByType<BossBrain>(FindObjectsSortMode.None))
+                if (candidate.FightStarted && !candidate.IsDead)
+                    return candidate;
+            foreach (var candidate in FindObjectsByType<AngelBoss>(FindObjectsSortMode.None))
+                if (candidate.FightStarted && !candidate.IsDead)
+                    return candidate;
+            return null;
+        }
+
         private void DrawBossBar(float s, float a)
         {
+            var boss = Exists(_bar) ? _bar : null;
             if (boss == null || boss.Health == null)
                 return;
 
@@ -318,7 +342,8 @@ namespace Adilet
             var bar = new Rect((Screen.width - width) * 0.5f + shake.x, 52f * s - (1f - a) * 40f * s + shake.y, width, 20f * s);
 
             // Имя — крупно, наклонно, с обводкой; справа — цифры
-            Outlined(new Rect(bar.x, bar.y - 40f * s, width, 38f * s), bossName, _bossStyle, Color.white, Color.black, 3f * s, a);
+            Outlined(new Rect(bar.x, bar.y - 40f * s, width, 38f * s), boss.BarTitle ?? bossName, _bossStyle, Color.white, Color.black,
+                3f * s, a);
             Outlined(new Rect(bar.x, bar.y - 30f * s, width, 28f * s),
                 $"{Mathf.CeilToInt(boss.Health.Current)} / {Mathf.CeilToInt(max)}", _bossNumberStyle,
                 new Color(0.85f, 0.88f, 0.95f), Color.black, 2f * s, a);

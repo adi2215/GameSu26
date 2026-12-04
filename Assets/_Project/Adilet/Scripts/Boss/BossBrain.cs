@@ -36,7 +36,7 @@ namespace Adilet
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     [RequireComponent(typeof(Health))]
-    public class BossBrain : MonoBehaviour
+    public class BossBrain : MonoBehaviour, IBossBar
     {
         [Header("Фазы (по порядку)")]
         [SerializeField] private List<BossPhase> phases = new();
@@ -77,6 +77,8 @@ namespace Adilet
         public Health Health => _health;
         public Transform Target => target;
         public int PhaseIndex { get; private set; }
+        /// <summary>Имя для полосы HUD берётся из настроек HUD.</summary>
+        public string BarTitle => null;
         public int PhaseCount => phases.Count;
 
         /// <summary>С какой доли здоровья начинается фаза index (для отметок на полосе HP).</summary>
