@@ -60,6 +60,9 @@ namespace Isatay
                 _saved = mark;
                 GameHud.ShowHint(savedHint, 2.5f);
                 ScreenFx.Pulse(radial: 0.08f, chromatic: 0.3f, duration: 0.4f, worldCenter: transform.position);
+                // Инкубатор: из сот вырывается доля душ (последняя часть — при смерти)
+                if (TryGetComponent<SpiderBoss>(out var spider))
+                    spider.ReleaseSegmentSouls(segments);
             }
         }
 

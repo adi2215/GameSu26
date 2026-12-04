@@ -20,6 +20,7 @@ namespace Isatay.EditorTools
         const string TexturePath = Root + "/Textures/T_Keeper_Stone.png";
         const string MatDir = Root + "/Materials";
         internal const string PrefabPath = "Assets/_Project/Isatay/Prefabs/KeeperModel.prefab";
+        const string VelaBodyPath = "Assets/_Project/Isatay/Art/Characters/Vela/Materials/M_Vela_Body.mat";
         static readonly string[] PlaceholderParts = { "Robe", "Hood", "Face", "Staff", "Lantern" };
 
         [MenuItem("Tools/Isatay/Build Keeper Prefab", false, 23)]
@@ -94,6 +95,16 @@ namespace Isatay.EditorTools
             if (eye != null && eye.TryGetComponent<MeshRenderer>(out var er))
                 er.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
+            // Чёрный контур как у Велы: второй материал (inverted hull) на всё, кроме света (нимб, глаз) и пустоты лица
+            var outline = OutlineMat();
+            if (outline != null)
+                foreach (var r in body.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    if (r.name == "Keeper_Halo" || r.name == "Keeper_Eye" || r.name == "Keeper_Void")
+                        continue;
+                    r.sharedMaterials = new[] { r.sharedMaterial, outline };
+                }
+
             // Мягкий голубой отсвет нимба на капюшон
             var lightGo = new GameObject("HaloLight");
             lightGo.transform.SetParent(root.transform, false);
@@ -104,6 +115,9 @@ namespace Isatay.EditorTools
             light.range = 3.5f;
             light.intensity = 1.6f;
             light.shadows = LightShadows.None;
+
+            // Иконка-портрет над диалогом (говорящий в Adilet.Npc — «Хранитель»)
+            root.AddComponent<NpcPortrait>();
 
             IsatayScenesMenu.EnsureFolder("Assets/_Project/Isatay/Prefabs");
             var prefab = PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
@@ -154,6 +168,32 @@ namespace Isatay.EditorTools
                 Debug.LogWarning("[Keeper] В открытой сцене нет NPC «Keeper» (Adilet.Npc). Открой Adilet_Floor01.");
             else
                 Debug.Log("[Keeper] Модель поставлена (" + placed + "). Сцена не сохранена — проверь и сохрани сам.");
+        }
+
+        /// <summary>Контур с параметрами Велы (M_Vela_Body): цвет и толщина в долях высоты экрана.</summary>
+        static Material OutlineMat()
+        {
+            var shader = Shader.Find("Isatay/Outline Hull");
+            if (shader == null)
+            {
+                Debug.LogError("[Keeper] Нет шейдера Isatay/Outline Hull.");
+                return null;
+            }
+            string path = MatDir + "/M_Keeper_Outline.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(shader) { name = "M_Keeper_Outline" };
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            mat.shader = shader;
+            var vela = AssetDatabase.LoadAssetAtPath<Material>(VelaBodyPath);
+            bool fromVela = vela != null && vela.HasProperty("_OutlineColor") && vela.HasProperty("_OutlineWidth");
+            mat.SetColor("_OutlineColor", fromVela ? vela.GetColor("_OutlineColor") : new Color(0.15f, 0.12f, 0.13f));
+            mat.SetFloat("_OutlineWidth", fromVela ? vela.GetFloat("_OutlineWidth") : 0.0025f);
+            mat.SetFloat("_UseSmoothNormals", 1f);
+            EditorUtility.SetDirty(mat);
+            return mat;
         }
 
         static Material Mat(string name, Shader shader, Color color, Color emission, Texture texture)
