@@ -48,6 +48,8 @@ namespace Isatay
         [Tooltip("Насколько шаг выносит ногу дальше точки покоя (доля скорости, сек).")]
         [SerializeField] private float predict = 0.3f;
         [SerializeField] private float teleportDistance = 10f;
+        [Tooltip("С какой высоты над плоскостью корня ищется опора (луч вниз).")]
+        [SerializeField] private float probeHeight = 4f;
 
         [Header("Корпус")]
         [SerializeField] private float bodyHeight = 2.7f;
@@ -222,13 +224,14 @@ namespace Isatay
         {
             Vector3 up = transform.up;
             Vector3 point = p - up * Vector3.Dot(p - transform.position, up);   // на плоскости корня
-            Vector3 origin = point + up * 4f;
-            int count = Physics.RaycastNonAlloc(origin, -up, _hits, 9f, ~0, QueryTriggerInteraction.Ignore);
+            Vector3 origin = point + up * probeHeight;
+            int count = Physics.RaycastNonAlloc(origin, -up, _hits, probeHeight + 5f, ~0, QueryTriggerInteraction.Ignore);
             float best = float.MaxValue;
             for (int i = 0; i < count; i++)
             {
                 var c = _hits[i].collider;
-                if (c.transform.IsChildOf(transform) || c is CharacterController)
+                // Не опора: сам паук, персонажи и паучата (по ним не ходят)
+                if (c.transform.IsChildOf(transform) || c is CharacterController || c.GetComponentInParent<Spiderling>() != null)
                     continue;
                 if (_hits[i].distance < best)
                 {

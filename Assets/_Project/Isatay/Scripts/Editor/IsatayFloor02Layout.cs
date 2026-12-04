@@ -288,14 +288,16 @@ namespace Isatay.EditorTools
             dir.Normalize();
             Vector3 gatePos = arena.Center - dir * (arena.Radius + 1.2f);
             var rotation = Quaternion.LookRotation(dir, Vector3.up);
-            const float width = 4.8f, height = 5f;
+            // Проход во всю ширину моста и в три роста героини
+            const float width = 7.2f, height = 8f;
+            const float pylonHeight = height + 1.6f, lintelY = pylonHeight + 0.45f;
 
             var root = new GameObject("BossGate").transform;
             root.SetPositionAndRotation(gatePos, rotation);
 
             foreach (float side in new[] { -1f, 1f })
-                CreateBlock(PrimitiveType.Cube, "Pylon", root, new Vector3(side * (width * 0.5f + 0.5f), 3.2f, 0f), new Vector3(1f, 6.4f, 1.2f), m.BossDoor, true);
-            CreateBlock(PrimitiveType.Cube, "Lintel", root, new Vector3(0f, 6.8f, 0f), new Vector3(width + 2.2f, 0.9f, 1.4f), m.BossDoor, true);
+                CreateBlock(PrimitiveType.Cube, "Pylon", root, new Vector3(side * (width * 0.5f + 0.6f), pylonHeight * 0.5f, 0f), new Vector3(1.2f, pylonHeight, 1.4f), m.BossDoor, true);
+            CreateBlock(PrimitiveType.Cube, "Lintel", root, new Vector3(0f, lintelY, 0f), new Vector3(width + 2.8f, 1.1f, 1.6f), m.BossDoor, true);
 
             // Створка: пустой корень без масштаба (его двигает Gate), внутри плита и печать.
             // Корень на 0.5 м над мостом — Gate считает «землю» как позицию минус половину масштаба (1 м)
@@ -306,30 +308,30 @@ namespace Isatay.EditorTools
             var gate = leaf.AddComponent<Gate>();
             SetVector3(gate, "openOffset", new Vector3(0f, -(height + 0.4f), 0f));
             SetFloat(gate, "duration", 1.8f);
-            SetFloat(gate, "dustRadius", 3f);
+            SetFloat(gate, "dustRadius", 4.5f);
 
             // Красная печать на створке (с обеих сторон) и над вратами
             var seals = new System.Collections.Generic.List<Renderer>();
             float sealY = height * 0.5f - 0.5f;
             foreach (float face in new[] { -0.38f, 0.38f })
             {
-                var vertical = CreateBlock(PrimitiveType.Cube, "SealV", leaf.transform, new Vector3(0f, sealY, face), new Vector3(0.12f, 3.2f, 0.04f), m.GlowRed, false);
-                var horizontal = CreateBlock(PrimitiveType.Cube, "SealH", leaf.transform, new Vector3(0f, sealY, face), new Vector3(2.6f, 0.12f, 0.04f), m.GlowRed, false);
-                var diamond = CreateBlock(PrimitiveType.Cube, "SealCore", leaf.transform, new Vector3(0f, sealY, face * 1.06f), new Vector3(0.8f, 0.8f, 0.05f), m.GlowRed, false);
+                var vertical = CreateBlock(PrimitiveType.Cube, "SealV", leaf.transform, new Vector3(0f, sealY, face), new Vector3(0.16f, 5.2f, 0.04f), m.GlowRed, false);
+                var horizontal = CreateBlock(PrimitiveType.Cube, "SealH", leaf.transform, new Vector3(0f, sealY, face), new Vector3(4f, 0.16f, 0.04f), m.GlowRed, false);
+                var diamond = CreateBlock(PrimitiveType.Cube, "SealCore", leaf.transform, new Vector3(0f, sealY, face * 1.06f), new Vector3(1.2f, 1.2f, 0.05f), m.GlowRed, false);
                 diamond.transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
                 seals.Add(vertical.GetComponent<Renderer>());
                 seals.Add(horizontal.GetComponent<Renderer>());
                 seals.Add(diamond.GetComponent<Renderer>());
             }
-            foreach (float face in new[] { -0.72f, 0.72f })
-                seals.Add(CreateBlock(PrimitiveType.Cube, "LintelSeal", root, new Vector3(0f, 6.8f, face), new Vector3(width, 0.1f, 0.05f), m.GlowRed, false).GetComponent<Renderer>());
+            foreach (float face in new[] { -0.82f, 0.82f })
+                seals.Add(CreateBlock(PrimitiveType.Cube, "LintelSeal", root, new Vector3(0f, lintelY, face), new Vector3(width, 0.1f, 0.05f), m.GlowRed, false).GetComponent<Renderer>());
 
             var lockComponent = root.gameObject.AddComponent<BossGate>();
             SetObject(lockComponent, "puzzle", puzzle);
             SetObject(lockComponent, "gate", gate);
             SetObjectArray(lockComponent, "sealRenderers", seals.ToArray());
             SetObject(lockComponent, "openMaterial", m.Glow);
-            SetFloat(lockComponent, "radius", 4.5f);
+            SetFloat(lockComponent, "radius", 5.5f);
             return board;
         }
 

@@ -30,6 +30,8 @@ namespace Isatay
         [SerializeField] private Color glassGlow = new(0.25f, 0.85f, 1f);
         [SerializeField] private float glassIntensity = 1.6f;
         [SerializeField] private Material webMaterial;
+        [Tooltip("Ловчая нить (линия).")]
+        [SerializeField] private Material threadMaterial;
         [SerializeField] private Material soulBoltMaterial;
         [SerializeField] private Light emberLight;
         [Tooltip("Искры душ, кружащие внутри полого брюшка.")]
@@ -55,8 +57,11 @@ namespace Isatay
         [Header("Смерть")]
         [SerializeField] private float collapseTime = 1.4f;
         [SerializeField] private float soulInterval = 0.12f;
+        [Tooltip("Сколько душ не улетает, а падает на пол — их можно собрать (сила ульты).")]
+        [SerializeField] private int soulsLeftBehind = 6;
 
         public Material WebMaterial => webMaterial;
+        public Material ThreadMaterial => threadMaterial != null ? threadMaterial : webMaterial;
         public Material SoulBoltMaterial => soulBoltMaterial;
         public Vector3 MouthPosition => thorax != null ? thorax.TransformPoint(new Vector3(0f, 0.2f, 3.3f)) : transform.position;
         public Vector3 AbdomenCenter => abdomenCenter != null ? abdomenCenter.position : transform.position;
@@ -74,6 +79,17 @@ namespace Isatay
         }
 
         public ClimbData Climb { get; } = new();
+
+        /// <summary>Точки падения сгустков навеса (заполняет SpiderWebMortarAttack).</summary>
+        public class MortarData
+        {
+            public Vector3[] offsets;
+            public Vector3 anchor;
+            public bool launched;
+            public float ringTimer;
+        }
+
+        public MortarData Mortar { get; } = new();
         public bool HasWalls => arenaCenter != null && wallRadius > 1f;
         public Vector3 ArenaCenter => arenaCenter != null ? arenaCenter.position : transform.position;
         public float FloorY => ArenaCenter.y;
@@ -136,7 +152,8 @@ namespace Isatay
                 _wallFocus = new GameObject("SpiderWallFocus").transform;
             _wallFocus.position = Vector3.Lerp(_player.transform.position, transform.position, 0.45f);
             float d = Vector3.Distance(_player.transform.position, transform.position);
-            _wallShot = TopDownCamera.PlayShot(pitch: 50f, distance: Mathf.Clamp(14f + d * 0.85f, 24f, 44f),
+            // Круто сверху: камера над стеной логова, и стена не закрывает героиню у врат
+            _wallShot = TopDownCamera.PlayShot(pitch: 66f, distance: Mathf.Clamp(12f + d * 0.75f, 22f, 38f),
                 focus: _wallFocus, focusOffset: Vector3.up, sharpness: 2.2f);
         }
 
@@ -374,6 +391,23 @@ namespace Isatay
                             soul.Agitate(1f);
                     break;
             }
+        }
+
+        /// <summary>Вспышка внутренней стенки брюшка (выводок, лечение).</summary>
+        public void GlowPulse(float amount)
+        {
+            _glassBoost = Mathf.Max(_glassBoost, amount);
+            if (soulMotes != null)
+                soulMotes.Emit(4);
+        }
+
+        /// <summary>Выпустил сгустки навеса: брюшко дёрнулось, клыки разошлись.</summary>
+        public void OnWebLaunch()
+        {
+            _fangOpen = 1f;
+            _glassBoost = Mathf.Max(_glassBoost, 0.8f);
+            ImpactVfx.Hit(MouthPosition, Vector3.up, new Color(0.9f, 0.92f, 0.95f), 10);
+            TopDownCamera.Shake(0.2f);
         }
 
         public void OnLeapStart()
@@ -695,11 +729,32 @@ namespace Isatay
                 int j = Random.Range(0, i + 1);
                 (order[i], order[j]) = (order[j], order[i]);
             }
+            // Часть душ ослабла: падает на пол вокруг паука, их можно забрать. Перемешаны с улетающими
+            var fallen = new HashSet<CagedSoul>();
+            for (int i = 0; i < Mathf.Min(soulsLeftBehind, order.Count); i++)
+                fallen.Add(order[(i * order.Count) / Mathf.Max(1, soulsLeftBehind)]);
+            int dropped = 0;
             foreach (var soul in order)
             {
                 if (soul == null)
                     continue;
-                soul.Free(Random.Range(0f, 0.3f));
+                if (fallen.Contains(soul))
+                {
+                    float a = (dropped * 360f / Mathf.Max(1, fallen.Count) + Random.Range(-20f, 20f)) * Mathf.Deg2Rad;
+                    Vector3 home = transform.position + new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a)) * Random.Range(4.5f, 7f);
+                    if (HasWalls)
+                    {
+                        Vector3 d = home - ArenaCenter;
+                        d.y = 0f;
+                        if (d.magnitude > wallRadius - 3f)
+                            home = ArenaCenter + d.normalized * (wallRadius - 3f);
+                    }
+                    home.y = FloorY + 1.2f;
+                    soul.Drop(home, Random.Range(0f, 0.2f));
+                    dropped++;
+                }
+                else
+                    soul.Free(Random.Range(0f, 0.3f));
                 _glassBoost = 1.5f;
                 TopDownCamera.Shake(0.12f);
                 yield return new WaitForSeconds(soulInterval);
@@ -708,6 +763,8 @@ namespace Isatay
             if (soulMotes != null)
                 soulMotes.Stop(true, ParticleSystemStopBehavior.StopEmitting); // пусто: искры дотлевают
             ScreenFx.Pulse(radial: 0.1f, white: 0.1f, duration: 1f, worldCenter: AbdomenCenter);
+            if (dropped > 0)
+                GameHud.ShowHint("Ослабшие души остались у паука — подойди и забери их силу.", 4f);
             GlowFx.Ring(AbdomenCenter, Vector3.up, 1f, 12f, glassGlow * 3f, 0.8f);
             yield return new WaitForSeconds(1.6f);
             DeathFinished = true;

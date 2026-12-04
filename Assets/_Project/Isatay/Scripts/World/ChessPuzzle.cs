@@ -8,10 +8,10 @@ namespace Isatay
     /// <summary>
     /// Головоломка этажа 2: шахматная доска 5×5, «мат в 1 ход».
     /// Героиня толкает белые фигуры (упереться и держать направление) — фигура сдвигается на клетку.
-    /// Чёрные фигуры не двигаются. Мат — когда от стартовой позиции сделан ровно ОДИН правильный ход белых
-    /// (ладья по линии, король на 1 клетку, пешка на 1 вперёд) и чёрному королю мат.
+    /// Чёрные фигуры не двигаются. Проверяется только позиция на доске, а не то, как к ней пришли:
+    /// после любого толчка, если чёрному королю мат (а белый король не под шахом), — головоломка решена.
     /// При мате король раскалывается (ChessKingDeath), из него выпадает ключ (ChessKey) — подобрать ключ = решить головоломку.
-    /// Если фигуры сдвинуты «не так» — камень сброса (ChessReset) возвращает доску.
+    /// Запуталась — камень сброса (ChessReset) возвращает доску в начальную расстановку.
     ///
     /// Доска в локальных координатах этого объекта: +X — вертикали a→e, +Z — горизонтали 1→5 (от белых к чёрным).
     /// </summary>
@@ -36,7 +36,6 @@ namespace Isatay
         [Header("Тексты")]
         [SerializeField] private string introHint = "Мат в один ход. Толкай белые фигуры";
         [SerializeField] private string blackHint = "Чёрные фигуры не сдвинуть";
-        [SerializeField] private string tooManyHint = "Это уже не один ход — сбрось доску у камня";
         [SerializeField] private string solvedTitle = "МАТ";
         [SerializeField] private string solvedSubtitle = "Чёрный король пал";
 
@@ -46,7 +45,7 @@ namespace Isatay
         private ChessPiece _pushPiece;
         private Vector2Int _pushDir;
         private float _pushTimer;
-        private bool _introShown, _blackShown, _tooManyShown;
+        private bool _introShown, _blackShown;
         private CharacterController _controller;
 
         /// <summary>Мат поставлен — фигуры больше не двигаются (решена головоломка, когда подобран ключ).</summary>
@@ -88,7 +87,6 @@ namespace Isatay
                 else
                     p.Snap(CellToWorld(p.Cell));
             }
-            _tooManyShown = false;
         }
 
         private void Update()
@@ -140,7 +138,7 @@ namespace Isatay
             piece.SlideTo(CellToWorld(target), slideDuration);
             ImpactVfx.Dust(piece.transform.position, 1.1f, 8);
             TopDownCamera.Shake(0.12f);
-            Evaluate();
+            Evaluate(piece);
         }
 
         private void ShowIntroWhenNear()
@@ -226,35 +224,14 @@ namespace Isatay
 
         // ------------------------------------------------------------------ шахматы
 
-        private void Evaluate()
+        /// <summary>Мат по текущей позиции — неважно, сколько фигур и как двигали до этого.</summary>
+        private void Evaluate(ChessPiece moved)
         {
-            var moved = new List<ChessPiece>();
-            foreach (var p in pieces)
-                if (p.Cell != p.StartCell)
-                    moved.Add(p);
-
-            if (moved.Count > 1 || (moved.Count == 1 && !moved[0].IsWhite))
-            {
-                if (!_tooManyShown)
-                {
-                    GameHud.ShowHint(tooManyHint, 5f);
-                    _tooManyShown = true;
-                }
-                return;
-            }
-            if (moved.Count == 0)
-                return;
-
-            var mover = moved[0];
-            var start = BoardAtStart();
-            if (!IsLegalWhiteMove(start, mover.Type, mover.StartCell, mover.Cell))
-                return;
-
             var now = BoardNow();
             if (InCheck(now, true))
-                return;
+                return;   // белый король под шахом — так не бывает после хода белых
             if (IsCheckmate(now, false))
-                Mate(mover);
+                Mate(moved);
         }
 
         private void Mate(ChessPiece attacker)
@@ -291,14 +268,6 @@ namespace Isatay
             public ChessPiece.Kind Kind;
         }
 
-        private Sq[,] BoardAtStart()
-        {
-            var b = new Sq[Size, Size];
-            foreach (var p in pieces)
-                b[p.StartCell.x, p.StartCell.y] = new Sq { Has = true, White = p.IsWhite, Kind = p.Type };
-            return b;
-        }
-
         private Sq[,] BoardNow()
         {
             var b = new Sq[Size, Size];
@@ -315,29 +284,6 @@ namespace Isatay
                 if (p.Cell == cell)
                     return p;
             return null;
-        }
-
-        private static bool IsLegalWhiteMove(Sq[,] b, ChessPiece.Kind kind, Vector2Int from, Vector2Int to)
-        {
-            if (b[to.x, to.y].Has)
-                return false; // толканием не бьют
-            Vector2Int d = to - from;
-            switch (kind)
-            {
-                case ChessPiece.Kind.King:
-                    return Mathf.Max(Mathf.Abs(d.x), Mathf.Abs(d.y)) == 1;
-                case ChessPiece.Kind.Pawn:
-                    return d.x == 0 && d.y == 1;
-                case ChessPiece.Kind.Rook:
-                    if (d.x != 0 && d.y != 0)
-                        return false;
-                    var step = new Vector2Int(System.Math.Sign(d.x), System.Math.Sign(d.y));
-                    for (var c = from + step; c != to; c += step)
-                        if (b[c.x, c.y].Has)
-                            return false;
-                    return true;
-            }
-            return false;
         }
 
         private static readonly Vector2Int[] KingSteps =

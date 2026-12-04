@@ -38,7 +38,7 @@ namespace Isatay.EditorTools
 
         private struct SpiderMats
         {
-            public Material Bone, Chitin, Glass, Eye, Claw, Ember, Web, Thread, SoulBolt;
+            public Material Bone, Chitin, Glass, Eye, Claw, Ember, Web, Thread, SoulBolt, Tether;
         }
 
         /// <summary>Паук, арена (полоса здоровья, сброс) и встреча. Возвращает корень паука.</summary>
@@ -120,6 +120,12 @@ namespace Isatay.EditorTools
             SetFloat(spiderBoss, "entranceAngle", entranceYaw);
             SetFloat(spiderBoss, "gapHalfAngle", 55f); // у врат за спиной камера — туда паук не лезет, чтобы не закрыть кадр
 
+            // Отход на стену: паук лечится, пока жив выводок паучат
+            var spiderling = BuildSpiderlingTemplate(arenaGo.transform, sockets, sm, m);
+            var brood = boss.gameObject.AddComponent<SpiderBrood>();
+            SetObject(brood, "template", spiderling);
+            SetObject(brood, "tetherMaterial", sm.Tether);
+
             boss.gameObject.SetActive(false); // спустится сверху на нити
             return boss;
         }
@@ -200,7 +206,7 @@ namespace Isatay.EditorTools
 
             var health = root.AddComponent<Health>();
             SetEnum(health, "team", (int)Team.Enemy);
-            SetFloat(health, "maxHealth", 420f);
+            SetFloat(health, "maxHealth", 100f);
 
             // Корпус: его поднимает и наклоняет SpiderLegs по высоте ступней
             var body = new GameObject("Body").transform;
@@ -279,65 +285,10 @@ namespace Isatay.EditorTools
                 new Vector3(8f, 11f, 1f) * SpiderScale, m.BlobShadow, false);
             shadow.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
 
-            // Ноги: тазики — на корпусе, сегменты — отдельно (их ставит IK)
-            var legsRoot = new GameObject("Legs").transform;
-            legsRoot.SetParent(root.transform, false);
-            var legs = new List<SpiderLegs.Leg>();
-            Vector3 thoraxCenter = new(0f, 0f, 1.15f);
-            foreach (var hip in s.hips)
-            {
-                var hipT = new GameObject("Hip_" + hip.name).transform;
-                hipT.SetParent(body, false);
-                hipT.localPosition = hip.position;
-
-                var femur = SpiderPart("Femur_" + hip.name, meshes, "Spider_Femur", legsRoot, Vector3.zero);
-                var tibia = SpiderPart("Tibia_" + hip.name, meshes, "Spider_Tibia", legsRoot, Vector3.zero);
-                femur.localScale = tibia.localScale = Vector3.one * SpiderScale;
-
-                int pair = hip.name[1] - '1';                       // 0 — передняя пара … 3 — задняя
-                bool left = hip.name[0] == 'L';
-                Vector3 outward = hip.position - thoraxCenter;
-                outward.y = 0f;
-                outward.Normalize();
-                float reach = pair switch { 0 => 4.7f, 3 => 4.9f, _ => 4.3f };
-                Vector3 rest = new Vector3(hip.position.x, 0f, hip.position.z) + outward * reach;
-                if (pair == 0) rest.z += 0.6f;
-                if (pair == 3) rest.z -= 0.6f;
-
-                legs.Add(new SpiderLegs.Leg
-                {
-                    name = hip.name,
-                    hip = hipT,
-                    femur = femur,
-                    tibia = tibia,
-                    restLocal = rest * SpiderScale,
-                    group = (pair % 2 == 0) == left ? 0 : 1,  // L1 R2 L3 R4 / R1 L2 R3 L4
-                });
-            }
-
-            var spiderLegs = root.AddComponent<SpiderLegs>();
-            SetObject(spiderLegs, "body", body);
-            SetFloat(spiderLegs, "femurLength", s.femur * SpiderScale);
-            SetFloat(spiderLegs, "tibiaLength", s.tibia * SpiderScale);
-            SetFloat(spiderLegs, "bodyHeight", 2.7f * SpiderScale);
+            var spiderLegs = BuildSpiderLegs(root.transform, body, meshes, s, SpiderScale);
             SetFloat(spiderLegs, "stepThreshold", 1.25f);
             SetFloat(spiderLegs, "stepHeight", 0.75f);
             SetFloat(spiderLegs, "tuckLift", 1.2f);
-            var so = new SerializedObject(spiderLegs);
-            var legsProp = so.FindProperty("legs");
-            legsProp.arraySize = legs.Count;
-            for (int i = 0; i < legs.Count; i++)
-            {
-                var e = legsProp.GetArrayElementAtIndex(i);
-                e.FindPropertyRelative("name").stringValue = legs[i].name;
-                e.FindPropertyRelative("hip").objectReferenceValue = legs[i].hip;
-                e.FindPropertyRelative("femur").objectReferenceValue = legs[i].femur;
-                e.FindPropertyRelative("tibia").objectReferenceValue = legs[i].tibia;
-                e.FindPropertyRelative("restLocal").vector3Value = legs[i].restLocal;
-                e.FindPropertyRelative("group").intValue = legs[i].group;
-            }
-            so.ApplyModifiedPropertiesWithoutUndo();
-            PoseLegsInEditor(root.transform, legs, s);
 
             // Хитбоксы атак и мозг Адилета
             var circleHitbox = SpiderHitbox<CapsuleCollider>("Hitbox_Circle", root.transform);
@@ -357,9 +308,9 @@ namespace Isatay.EditorTools
             var phases = brainSo.FindProperty("phases");
             phases.arraySize = 2;
             FillSpiderPhase(phases.GetArrayElementAtIndex(0), "Плетение", 1f, 1f, 1f,
-                attacks["Stab"], attacks["Slam"], attacks["WebSpit"], attacks["WallClimb"]);
+                attacks["Stab"], attacks["Slam"], attacks["WebSpit"], attacks["WallClimb"], attacks["WebSnare"], attacks["WebMortar"]);
             FillSpiderPhase(phases.GetArrayElementAtIndex(1), "Ярость инкубатора", 0.5f, 1.25f, 1.2f,
-                attacks["Stab"], attacks["Slam"], attacks["WebSpitRage"], attacks["Leap"], attacks["SoulBurst"], attacks["WallClimbRage"]);
+                attacks["Stab"], attacks["Slam"], attacks["WebSpitRage"], attacks["Leap"], attacks["SoulBurst"], attacks["WallClimbRage"], attacks["WebSnareRage"], attacks["WebMortarRage"]);
             brainSo.ApplyModifiedPropertiesWithoutUndo();
 
             var telegraph = root.AddComponent<TelegraphView>();
@@ -376,6 +327,7 @@ namespace Isatay.EditorTools
             SetObjectArray(spider, "souls", souls.ToArray());
             SetObject(spider, "glassMaterial", sm.Glass);
             SetObject(spider, "webMaterial", sm.Web);
+            SetObject(spider, "threadMaterial", sm.Thread);
             SetObject(spider, "soulBoltMaterial", sm.SoulBolt);
             SetObject(spider, "emberLight", ember);
             SetObject(spider, "soulMotes", motes);
@@ -385,15 +337,147 @@ namespace Isatay.EditorTools
             return brain;
         }
 
+        private const float SpiderlingScale = 0.15f;
+
+        /// <summary>Паучонок (неактивный шаблон): та же модель, что у матери, ~1.5 м, брюшко тлеет красным. Два выстрела.</summary>
+        private static Spiderling BuildSpiderlingTemplate(Transform parent, SpiderSockets s, SpiderMats sm, Mats m)
+        {
+            const float k = SpiderlingScale;
+            var meshes = LoadSpiderParts();
+            var root = new GameObject("Spiderling (Template)");
+            root.transform.SetParent(parent, false);
+            root.SetActive(false);
+
+            var health = root.AddComponent<Health>();
+            SetEnum(health, "team", (int)Team.Enemy);
+            SetFloat(health, "maxHealth", 12f);   // выстрел героини — 6
+
+            // По нему стреляют (снаряды не видят триггеры) и бьют мечом (кинематическое тело — для триггеров)
+            var collider = root.AddComponent<CapsuleCollider>();
+            collider.center = new Vector3(0f, 0.75f, -0.1f);
+            collider.height = 1.5f;
+            collider.radius = 0.6f;
+            var rb = root.AddComponent<Rigidbody>();
+            rb.isKinematic = true;
+            rb.useGravity = false;
+
+            var body = new GameObject("Body").transform;
+            body.SetParent(root.transform, false);
+            body.localPosition = new Vector3(0f, 2.7f * k, 0f);
+            body.localScale = Vector3.one * k;
+            var thorax = SpiderPart("Thorax", meshes, "Spider_Thorax", body, Vector3.zero);
+            SpiderPart("Abdomen", meshes, "Spider_Abdomen", body, Vector3.zero);
+            SpiderPart("Fang_L", meshes, "Spider_Fang", thorax, s.fangs[0]);
+            SpiderPart("Fang_R", meshes, "Spider_Fang", thorax, s.fangs.Length > 1 ? s.fangs[1] : Vector3.Scale(s.fangs[0], new Vector3(-1f, 1f, 1f)));
+
+            var shadow = CreateBlock(PrimitiveType.Quad, "GroundShadow", root.transform, new Vector3(0f, 0.04f, -1.2f * k),
+                new Vector3(8f, 11f, 1f) * k, m.BlobShadow, false);
+            shadow.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+
+            var legs = BuildSpiderLegs(root.transform, body, meshes, s, k);
+            SetFloat(legs, "stepThreshold", 0.3f);
+            SetFloat(legs, "stepTime", 0.11f);
+            SetFloat(legs, "stepHeight", 0.18f);
+            SetFloat(legs, "predict", 0.15f);
+            SetFloat(legs, "teleportDistance", 3f);
+            SetFloat(legs, "probeHeight", 1.2f);
+            SetFloat(legs, "bobAmount", 0.03f);
+            SetFloat(legs, "tuckLift", 0.25f);
+
+            // Брюшко выводка — тлеющее красное (у матери внутри души)
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = r.sharedMaterials;
+                bool changed = false;
+                for (int i = 0; i < mats.Length; i++)
+                    if (mats[i] == sm.Glass)
+                    {
+                        mats[i] = sm.Ember;
+                        changed = true;
+                    }
+                if (changed)
+                    r.sharedMaterials = mats;
+                if (r.GetComponent<Collider>() is { } c && c != collider)
+                    Object.DestroyImmediate(c);
+            }
+
+            var ling = root.AddComponent<Spiderling>();
+            SetObject(ling, "legs", legs);
+            return ling;
+        }
+
+        /// <summary>Тазики на корпусе, сегменты ног отдельно (их ставит IK), SpiderLegs с размерами под масштаб.</summary>
+        private static SpiderLegs BuildSpiderLegs(Transform root, Transform body, Dictionary<string, (Mesh mesh, Material[] mats)> meshes,
+            SpiderSockets s, float scale)
+        {
+            // Ноги: тазики — на корпусе, сегменты — отдельно (их ставит IK)
+            var legsRoot = new GameObject("Legs").transform;
+            legsRoot.SetParent(root, false);
+            var legs = new List<SpiderLegs.Leg>();
+            Vector3 thoraxCenter = new(0f, 0f, 1.15f);
+            foreach (var hip in s.hips)
+            {
+                var hipT = new GameObject("Hip_" + hip.name).transform;
+                hipT.SetParent(body, false);
+                hipT.localPosition = hip.position;
+
+                var femur = SpiderPart("Femur_" + hip.name, meshes, "Spider_Femur", legsRoot, Vector3.zero);
+                var tibia = SpiderPart("Tibia_" + hip.name, meshes, "Spider_Tibia", legsRoot, Vector3.zero);
+                femur.localScale = tibia.localScale = Vector3.one * scale;
+
+                int pair = hip.name[1] - '1';                       // 0 — передняя пара … 3 — задняя
+                bool left = hip.name[0] == 'L';
+                Vector3 outward = hip.position - thoraxCenter;
+                outward.y = 0f;
+                outward.Normalize();
+                float reach = pair switch { 0 => 4.7f, 3 => 4.9f, _ => 4.3f };
+                Vector3 rest = new Vector3(hip.position.x, 0f, hip.position.z) + outward * reach;
+                if (pair == 0) rest.z += 0.6f;
+                if (pair == 3) rest.z -= 0.6f;
+
+                legs.Add(new SpiderLegs.Leg
+                {
+                    name = hip.name,
+                    hip = hipT,
+                    femur = femur,
+                    tibia = tibia,
+                    restLocal = rest * scale,
+                    group = (pair % 2 == 0) == left ? 0 : 1,  // L1 R2 L3 R4 / R1 L2 R3 L4
+                });
+            }
+
+            var spiderLegs = root.gameObject.AddComponent<SpiderLegs>();
+            SetObject(spiderLegs, "body", body);
+            SetFloat(spiderLegs, "femurLength", s.femur * scale);
+            SetFloat(spiderLegs, "tibiaLength", s.tibia * scale);
+            SetFloat(spiderLegs, "bodyHeight", 2.7f * scale);
+            var so = new SerializedObject(spiderLegs);
+            var legsProp = so.FindProperty("legs");
+            legsProp.arraySize = legs.Count;
+            for (int i = 0; i < legs.Count; i++)
+            {
+                var e = legsProp.GetArrayElementAtIndex(i);
+                e.FindPropertyRelative("name").stringValue = legs[i].name;
+                e.FindPropertyRelative("hip").objectReferenceValue = legs[i].hip;
+                e.FindPropertyRelative("femur").objectReferenceValue = legs[i].femur;
+                e.FindPropertyRelative("tibia").objectReferenceValue = legs[i].tibia;
+                e.FindPropertyRelative("restLocal").vector3Value = legs[i].restLocal;
+                e.FindPropertyRelative("group").intValue = legs[i].group;
+            }
+            so.ApplyModifiedPropertiesWithoutUndo();
+            PoseLegsInEditor(root, legs, s, scale);
+            return spiderLegs;
+        }
+
         /// <summary>Поставить ноги в позу покоя прямо в редакторе (чтобы паук в сцене не стоял с ногами в куче).</summary>
-        private static void PoseLegsInEditor(Transform root, List<SpiderLegs.Leg> legs, SpiderSockets s)
+        private static void PoseLegsInEditor(Transform root, List<SpiderLegs.Leg> legs, SpiderSockets s, float scale)
         {
             foreach (var leg in legs)
             {
                 Vector3 hip = leg.hip.position;
                 Vector3 foot = root.TransformPoint(leg.restLocal);
                 Vector3 dir = (foot - hip).normalized;
-                float a = s.femur * SpiderScale, b = s.tibia * SpiderScale;
+                float a = s.femur * scale, b = s.tibia * scale;
                 float d = Mathf.Min(Vector3.Distance(hip, foot), (a + b) * 0.999f);
                 float along = (a * a - b * b + d * d) / (2f * d);
                 float h = Mathf.Sqrt(Mathf.Max(0f, a * a - along * along));
@@ -571,6 +655,59 @@ namespace Isatay.EditorTools
                     a.spitCount = 5;
                     a.spitSpread = 34f;
                 }),
+                ["WebSnare"] = SpiderAttackAsset<SpiderWebSnareAttack>("Spider_WebSnare", a =>
+                {
+                    a.pose = SpiderPose.Spit;
+                    Ranges(a, 5f, 22f, 8f, 1f);
+                    Timings(a, 1f, 0.1f, 0.9f);
+                    a.damage = 0f;
+                    a.shape = AttackShape.Rectangle;
+                    a.width = 1.6f;
+                    a.length = 22f;
+                    a.forwardOffset = 2.5f;
+                    a.telegraphTurnSpeed = 140f;
+                    a.rootTime = 1.4f;
+                }),
+                ["WebSnareRage"] = SpiderAttackAsset<SpiderWebSnareAttack>("Spider_WebSnareRage", a =>
+                {
+                    a.pose = SpiderPose.Spit;
+                    Ranges(a, 5f, 22f, 6.5f, 1.1f);
+                    Timings(a, 0.85f, 0.1f, 0.8f);
+                    a.damage = 0f;
+                    a.shape = AttackShape.Rectangle;
+                    a.width = 1.6f;
+                    a.length = 22f;
+                    a.forwardOffset = 2.5f;
+                    a.telegraphTurnSpeed = 160f;
+                    a.strandSpeed = 40f;
+                    a.rootTime = 1.7f;
+                }),
+                ["WebMortar"] = SpiderAttackAsset<SpiderWebMortarAttack>("Spider_WebMortar", a =>
+                {
+                    a.pose = SpiderPose.Spit;
+                    Ranges(a, 4f, 30f, 6f, 1f);
+                    Timings(a, 1.5f, 0.1f, 0.8f);
+                    a.damage = 0f;
+                    a.shape = AttackShape.Circle;
+                    a.radius = 2f;
+                    a.forwardOffset = 0f;
+                    a.globs = 3;
+                    a.scatter = 4.5f;
+                }),
+                ["WebMortarRage"] = SpiderAttackAsset<SpiderWebMortarAttack>("Spider_WebMortarRage", a =>
+                {
+                    a.pose = SpiderPose.Spit;
+                    Ranges(a, 4f, 30f, 5f, 1.1f);
+                    Timings(a, 1.4f, 0.1f, 0.7f);
+                    a.damage = 0f;
+                    a.shape = AttackShape.Circle;
+                    a.radius = 2.2f;
+                    a.forwardOffset = 0f;
+                    a.globs = 6;
+                    a.scatter = 5.5f;
+                    a.globDamage = 16f;
+                    a.patchLife = 11f;
+                }),
                 ["SoulBurst"] = SpiderAttackAsset<SpiderSoulBurstAttack>("Spider_SoulBurst", a =>
                 {
                     a.pose = SpiderPose.Burst;
@@ -631,6 +768,7 @@ namespace Isatay.EditorTools
                 Web = SpiderMaterial("M_Spider_Web", new Color(0.85f, 0.87f, 0.9f), new Color(0.5f, 0.52f, 0.55f)),
                 SoulBolt = SpiderMaterial("M_Spider_SoulBolt", new Color(0.3f, 0.75f, 0.85f), new Color(0.3f, 0.85f, 1f) * 1.3f),
                 Thread = SpiderUnlit("M_Spider_Thread", new Color(0.9f, 0.92f, 0.95f)),
+                Tether = SpiderUnlit("M_Spider_Tether", new Color(1f, 0.38f, 0.22f)),
             };
         }
 

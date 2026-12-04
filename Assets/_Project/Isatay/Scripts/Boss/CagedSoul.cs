@@ -1,3 +1,4 @@
+using System.Collections;
 using Adilet;
 using UnityEngine;
 
@@ -107,6 +108,53 @@ namespace Isatay
             ghost.SetActive(true);
             if (ghost.TryGetComponent<Ghost>(out var g))
                 g.Release(releaseDelay);
+        }
+
+        /// <summary>
+        /// Душа ослабла и не улетает: выпадает из брюшка на пол (home) и остаётся там призраком,
+        /// которого героиня может забрать (GhostSoul — сила ульты).
+        /// </summary>
+        public void Drop(Vector3 home, float delay, float flightTime = 0.8f)
+        {
+            if (IsFree)
+                return;
+            IsFree = true;
+            StartCoroutine(DropRoutine(home, delay, flightTime));
+        }
+
+        private IEnumerator DropRoutine(Vector3 home, float delay, float flightTime)
+        {
+            if (delay > 0f)
+                yield return new WaitForSeconds(delay);
+            Vector3 from = _sprite != null ? _sprite.position : transform.position;
+            ImpactVfx.Hit(from, transform.TransformDirection(outwardLocal).normalized, new Color(0.55f, 0.95f, 1f), 8);
+
+            // Спрайт вырывается из брюшка и дугой летит на пол
+            if (_sprite != null)
+            {
+                _sprite.SetParent(null, true);
+                for (float t = 0f; t < 1f;)
+                {
+                    t = Mathf.Min(1f, t + Time.deltaTime / flightTime);
+                    _sprite.position = Vector3.Lerp(from, home, t) + Vector3.up * (Mathf.Sin(t * Mathf.PI) * 2.5f);
+                    if (_camera != null)
+                        _sprite.rotation = _camera.transform.rotation * Quaternion.Euler(0f, 0f, t * 360f);
+                    yield return null;
+                }
+                Destroy(_sprite.gameObject);
+                _sprite = null;
+                _renderer = null;
+            }
+
+            GlowFx.Ring(home, Vector3.up, 0.2f, 1.4f, new Color(0.7f, 0.95f, 1f) * 2f, 0.4f);
+            ImpactVfx.Hit(home, Vector3.up, new Color(0.7f, 0.95f, 1f), 8);
+            if (ghostTemplate == null)
+                yield break;
+            var ghost = Instantiate(ghostTemplate, home, Quaternion.identity);
+            ghost.name = "FallenSoul";
+            if (ghost.GetComponent<GhostSoul>() == null)
+                ghost.AddComponent<GhostSoul>();
+            ghost.SetActive(true);
         }
 
         private void LateUpdate()
