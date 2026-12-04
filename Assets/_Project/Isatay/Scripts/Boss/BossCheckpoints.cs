@@ -14,8 +14,8 @@ namespace Isatay
     public class BossCheckpoints : MonoBehaviour
     {
         [SerializeField, Min(1)] private int segments = 3;
-        [SerializeField] private string savedHint = "Треть Инкубатора пройдена — отметка сохранена";
-        [SerializeField] private string restoredHint = "Инкубатор оправился — но лишь до последней отметки";
+        [SerializeField] private string savedHint = "Треть Арахнида-инкубатора пройдена — отметка сохранена";
+        [SerializeField] private string restoredHint = "Арахнид-инкубатор оправился — но лишь до последней отметки";
 
         private BossBrain _brain;
         private Health _health;

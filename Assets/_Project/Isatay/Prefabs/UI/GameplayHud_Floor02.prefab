@@ -47,7 +47,7 @@ MonoBehaviour:
   player: {fileID: 0}
   heroName: "\u0412\u0435\u043B\u0430"
   boss: {fileID: 0}
-  bossName: "\u0418\u041D\u041A\u0423\u0411\u0410\u0422\u041E\u0420"
+  bossName: "\u0410\u0420\u0410\u0425\u041D\u0418\u0414-\u0418\u041D\u041A\u0423\u0411\u0410\u0422\u041E\u0420"
   accent: {r: 0.85, g: 0.9, b: 1, a: 1}
   panel: {r: 0.05, g: 0.06, b: 0.1, a: 0.86}
   healthColor: {r: 0.94, g: 0.96, b: 1, a: 1}

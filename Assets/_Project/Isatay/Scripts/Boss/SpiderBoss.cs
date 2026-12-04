@@ -328,7 +328,7 @@ namespace Isatay
         private void OnPhaseChanged(int phase)
         {
             Roar(1.6f);
-            GameHud.ShowHint("Души в сотах бьются о стенки — Инкубатор в ярости!", 3f);
+            GameHud.ShowHint("Души в сотах бьются о стенки — Арахнид-инкубатор в ярости!", 3f);
         }
 
         /// <summary>Встать на дыбы с поднятыми лапами и затрясти брюшком (появление, смена фазы).</summary>

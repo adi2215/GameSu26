@@ -106,7 +106,7 @@ namespace Isatay
             _brain.enabled = false;            // мозг на паузе: ни атак, ни погони
             _brain.BeginFlight();
             _spider.Roar(0.9f);
-            GameHud.ShowHint("Инкубатор уходит на стену — выводок кормит его. Перебей паучат!", 3.5f);
+            GameHud.ShowHint("Арахнид-инкубатор уходит на стену — выводок кормит его. Перебей паучат!", 3.5f);
             yield return new WaitForSeconds(0.9f);
 
             // Прыжок на ближайшую стену
@@ -166,7 +166,7 @@ namespace Isatay
             HideTethers();
 
             if (AliveCount() == 0)
-                GameHud.ShowHint("Выводок перебит — Инкубатор срывается со стены!", 2.5f);
+                GameHud.ShowHint("Выводок перебит — Арахнид-инкубатор срывается со стены!", 2.5f);
 
             // Прыжок вниз, в арену
             _spider.OnWallLeft();

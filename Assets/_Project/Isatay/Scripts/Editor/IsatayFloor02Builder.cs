@@ -797,7 +797,7 @@ namespace Isatay.EditorTools
             EnsureFolder(Root + "/Prefabs/UI");
             var go = new GameObject("GameplayHud");
             var hud = go.AddComponent<GameplayHud>();
-            SetString(hud, "bossName", "ИНКУБАТОР");
+            SetString(hud, "bossName", "АРАХНИД-ИНКУБАТОР");
             var prefab = PrefabUtility.SaveAsPrefabAsset(go, GameplayHudPrefabPath);
             Object.DestroyImmediate(go);
             return prefab;
