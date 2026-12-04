@@ -13,6 +13,7 @@ namespace Adilet
     /// Прокачка: ApplyUpgrade(PlayerUpgrade) — карточки дают бонусы к скорости, урону, здоровью и т.д.
     /// Вела: если в визуале есть её Animator (AC_Vela) — бег/прыжок/выстрел анимируются, пули летят из дула (muzzle).
     /// Супер-атака (VelaSuperLaser) управляет игроком через AttacksLocked / DashLocked / FacingLocked / MoveSpeedMultiplier.
+    /// Рывок сообщает о себе событиями DashStarted / DashEnded — по ним DashFx рисует аниме-эффекты (добавляется сам).
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     [RequireComponent(typeof(Health))]
@@ -117,6 +118,15 @@ namespace Adilet
 
         public Transform Muzzle => muzzle;
         public Animator Animator => animator;
+        /// <summary>Визуальная часть (модель Велы или капсула).</summary>
+        public Transform Visual => visual;
+        public float DashDuration => dashDuration;
+        public float DashDistance => dashDistance;
+
+        /// <summary>Рывок начался (направление рывка по земле).</summary>
+        public event System.Action<Vector3> DashStarted;
+        /// <summary>Рывок кончился: направление и «дошёл до конца» (false — прервали ударом, лифтом и т.п.).</summary>
+        public event System.Action<Vector3, bool> DashEnded;
 
         /// <summary>Точка вылета снарядов: дуло пушки или точка перед игроком.</summary>
         public Vector3 MuzzlePosition =>
@@ -218,6 +228,10 @@ namespace Adilet
             _dash = TestInput.CreateButton("Dash", "<Keyboard>/space", "<Keyboard>/leftShift",
                 "<Gamepad>/buttonSouth", "<Gamepad>/rightShoulder");
             _shoot = TestInput.CreateButton("Shoot", "<Mouse>/rightButton", "<Gamepad>/rightTrigger");
+
+            // Аниме-эффекты рывка (силуэты, линии скорости, пыль). Сборщик ставит их сам, это — на случай старой сцены.
+            if (GetComponent<DashFx>() == null)
+                gameObject.AddComponent<DashFx>();
         }
 
         private void Start()
@@ -363,7 +377,7 @@ namespace Adilet
                 _planarVelocity = _dashDirection * (dashDistance / Mathf.Max(0.01f, dashDuration));
                 _dashTimer -= dt;
                 if (_dashTimer <= 0f)
-                    EndDash();
+                    EndDash(true);
             }
             else if (_state == State.Attacking && _attackPhase != AttackPhase.Recovery)
             {
@@ -654,9 +668,10 @@ namespace Adilet
                 animator.SetTrigger(DashHash);
             PunchVisual(new Vector3(0.75f, 0.85f, 1.45f));
             ImpactVfx.Dust(transform.position, 0.6f, 6);
+            DashStarted?.Invoke(_dashDirection);
         }
 
-        private void EndDash()
+        private void EndDash(bool completed = false)
         {
             _state = State.Normal;
             _planarVelocity = _dashDirection * runSpeed;
@@ -664,6 +679,7 @@ namespace Adilet
 
             if (dashInvulnerable && _invulnerabilityTimer <= 0f)
                 _health.Invulnerable = false;
+            DashEnded?.Invoke(_dashDirection, completed);
         }
 
         // =====================================================================

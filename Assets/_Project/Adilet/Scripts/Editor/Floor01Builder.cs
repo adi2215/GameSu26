@@ -158,16 +158,11 @@ namespace Adilet.EditorTools
             SetObject(encounter, "lift", lift.Lift);
             new GameObject("UpgradeCardsUI").AddComponent<UpgradeCardsUI>();
 
-            // Игровой HUD: портрет, ОЗ, души, иконки даров, полоса босса
+            // Игровой HUD: ОЗ, души, иконки даров, полоса босса
             var gameplayHud = new GameObject("GameplayHud").AddComponent<GameplayHud>();
             SetObject(gameplayHud, "player", player);
             SetObject(gameplayHud, "boss", boss);
             SetString(gameplayHud, "bossName", "СЛИЗЕНЬ");
-            // Портрет в HUD — Vela_Neutral (если нет — первый кадр idle)
-            var neutral = LoadPortraitFrames(PortraitFolder, "Vela_Neutral");
-            var portraitFrames = neutral.Length > 0 ? neutral : LoadPortraitFrames(PortraitFolder, VelaPortraitPrefix);
-            if (portraitFrames.Length > 0)
-                SetObject(gameplayHud, "portrait", portraitFrames[0]);
 
             // Дар душ: собранные призраки → по Tab выбор из трёх карточек (тот же набор, что в лифте)
             var soulGifts = new GameObject("SoulGifts").AddComponent<SoulGifts>();

@@ -5,8 +5,8 @@ namespace Adilet
     /// <summary>
     /// Игровой HUD (IMGUI «под эффекты», UiStylize), в стиле игры — прозрачная тень вместо плашки, светлые рамки,
     /// пиксельные иконки:
-    ///   • слева сверху — пиксельный портрет Велы (Vela_Neutral), имя, крупная полоса ОЗ (белая; урон оставляет красный «след»,
-    ///     который догорает с задержкой; при малом ОЗ полоса пульсирует), цифры;
+    ///   • слева сверху — имя, крупная полоса ОЗ (белая; урон оставляет красный «след», который догорает с задержкой;
+    ///     при ударе рамка вспыхивает красным, при малом ОЗ полоса пульсирует), цифры;
     ///   • под ней — души (SoulBank): иконка-призрак, количество, ромбики до следующего дара и подсказка [TAB] ДАР ДУШ;
     ///   • ниже — иконки взятых улучшений (рамка цвета редкости);
     ///   • сверху по центру во время боя — полоса босса с именем, «следом» урона и отметками фаз.
@@ -15,10 +15,6 @@ namespace Adilet
     public class GameplayHud : MonoBehaviour
     {
         [SerializeField] private TestPlayer player;
-        [Tooltip("Портрет в углу (Art/Sprites/Vela_Neutral, назначает сборщик).")]
-        [SerializeField] private Texture2D portrait;
-        [Tooltip("Насколько приблизить портрет (1 — вся картинка). Берётся верхняя часть — лицо.")]
-        [SerializeField, Range(0.5f, 1f)] private float portraitZoom = 0.86f;
         [SerializeField] private string heroName = "Вела";
 
         [Header("Босс")]
@@ -40,22 +36,12 @@ namespace Adilet
         private float _alpha, _soulFlash;
         private int _lastSouls = -1;
 
-        private Texture2D _gradient, _fade;
-        private RenderTexture _portraitMid, _portraitSmall;
+        private Texture2D _fade;
         private GUIStyle _nameStyle, _numberStyle, _soulStyle, _keyStyle, _bossStyle, _bossNumberStyle;
         private float _styleScale = -1f;
 
         private void Awake()
         {
-            _gradient = new Texture2D(1, 32, TextureFormat.RGBA32, false)
-            {
-                wrapMode = TextureWrapMode.Clamp,
-                hideFlags = HideFlags.DontSave,
-            };
-            for (int y = 0; y < 32; y++)
-                _gradient.SetPixel(0, y, Color.Lerp(new Color(0.17f, 0.19f, 0.28f), new Color(0.5f, 0.55f, 0.7f), y / 31f));
-            _gradient.Apply();
-
             // Горизонтальная «тень»: плотная слева, плавно растворяется вправо
             _fade = new Texture2D(64, 1, TextureFormat.RGBA32, false)
             {
@@ -72,10 +58,7 @@ namespace Adilet
 
         private void OnDestroy()
         {
-            Destroy(_gradient);
             Destroy(_fade);
-            if (_portraitMid != null) { _portraitMid.Release(); Destroy(_portraitMid); }
-            if (_portraitSmall != null) { _portraitSmall.Release(); Destroy(_portraitSmall); }
         }
 
         private void Update()
@@ -160,36 +143,6 @@ namespace Adilet
             _alpha = Mathf.MoveTowards(_alpha, visible ? 1f : 0f, dt * 4f);
         }
 
-        private void LateUpdate()
-        {
-            // Пиксельный портрет готовим до OnGUI (Blit меняет активную цель рендера)
-            if (portrait == null || _portraitSmall != null)
-                return;
-            const int size = 40;
-            _portraitMid = MakeTarget(size * 2, FilterMode.Bilinear);
-            _portraitSmall = MakeTarget(size, FilterMode.Point);
-            // Квадрат: по ширине — по центру, по высоте — сверху (там лицо)
-            float side = portraitZoom * Mathf.Min(portrait.width, portrait.height);
-            var crop = new Vector2(side / Mathf.Max(1, portrait.width), side / Mathf.Max(1, portrait.height));
-            var offset = new Vector2((1f - crop.x) * 0.5f, 1f - crop.y);
-            var previous = RenderTexture.active;
-            Graphics.Blit(portrait, _portraitMid, crop, offset);
-            Graphics.Blit(_portraitMid, _portraitSmall);
-            RenderTexture.active = previous;
-        }
-
-        private static RenderTexture MakeTarget(int size, FilterMode filter)
-        {
-            var target = new RenderTexture(size, size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default)
-            {
-                filterMode = filter,
-                wrapMode = TextureWrapMode.Clamp,
-                hideFlags = HideFlags.DontSave,
-            };
-            target.Create();
-            return target;
-        }
-
         // =====================================================================
         // Отрисовка
         // =====================================================================
@@ -228,11 +181,11 @@ namespace Adilet
             Vector2 shake = _hurt > 0.01f ? Random.insideUnitCircle * 5f * s * _hurt : Vector2.zero;
             float x0 = 26f * s + shake.x - (1f - a) * 40f * s, y0 = 24f * s + shake.y;
 
-            float size = 84f * s;
+            float height = 84f * s; // имя + полоса ОЗ + души
 
             // --- Прозрачная тень под панелью: плотнее слева, растворяется вправо (мир просвечивает)
-            float plateRight = x0 + size + 16f * s + 32f * s + 330f * s + 120f * s;
-            var plate = new Rect(x0 - 26f * s, y0 - 26f * s, plateRight - (x0 - 26f * s), size + 52f * s);
+            float plateRight = x0 + 32f * s + 330f * s + 150f * s;
+            var plate = new Rect(x0 - 26f * s, y0 - 26f * s, plateRight - (x0 - 26f * s), height + 52f * s);
             Tint(new Color(panel.r, panel.g, panel.b, shadeOpacity), a);
             GUI.DrawTexture(plate, _fade, ScaleMode.StretchToFill);
             // Тонкая светлая линия сверху — тоже растворяется
@@ -240,24 +193,14 @@ namespace Adilet
             GUI.DrawTexture(new Rect(plate.x + 14f * s, y0 - 12f * s, plate.width * 0.75f, Mathf.Max(1f, 2f * s)), _fade,
                 ScaleMode.StretchToFill);
 
-            // --- Портрет
-            var frame = new Rect(x0, y0, size, size);
-            Fill(new Rect(frame.x + 5f * s, frame.y + 5f * s, size, size), new Color(0f, 0f, 0f, 0.45f), a);
-            Tint(Color.white, a);
-            GUI.DrawTexture(frame, _gradient, ScaleMode.StretchToFill);
-            var picture = (Texture)_portraitSmall ?? portrait;
-            if (picture != null)
-            {
-                Tint(Color.white, a);
-                GUI.DrawTexture(new Rect(frame.x + 3f * s, frame.y + 3f * s, size - 6f * s, size - 6f * s), picture,
-                    ScaleMode.ScaleAndCrop, true);
-            }
+            // При ударе тень вспыхивает красным
             if (_hurt > 0.01f)
-                Fill(frame, new Color(1f, 0.15f, 0.2f, 0.45f * _hurt), a);
-            Frame(frame, Mathf.Max(1f, 2f * s), new Color(accent.r, accent.g, accent.b, 0.8f), a);
-            Corners(frame, 14f * s, Mathf.Max(2f, 4f * s), accent, a);
+            {
+                Tint(new Color(damageColor.r, damageColor.g, damageColor.b, 0.35f * _hurt), a);
+                GUI.DrawTexture(plate, _fade, ScaleMode.StretchToFill);
+            }
 
-            float x1 = frame.xMax + 16f * s;
+            float x1 = x0;
 
             // --- Имя
             _nameStyle.normal.textColor = new Color(accent.r, accent.g, accent.b, a);
@@ -292,7 +235,10 @@ namespace Adilet
             for (int i = 1; i < 10; i++)
                 Fill(new Rect(inner.x + inner.width * i / 10f, inner.y, Mathf.Max(1f, 1f * s), inner.height),
                     new Color(0.02f, 0.02f, 0.04f, 0.35f), a);
-            Frame(bar, border, low ? Color.Lerp(accent, damageColor, 0.5f + 0.5f * Mathf.Sin(now * 7f)) : accent, a);
+            Color barFrame = low ? Color.Lerp(accent, damageColor, 0.5f + 0.5f * Mathf.Sin(now * 7f)) : accent;
+            Frame(bar, border, Color.Lerp(barFrame, damageColor, _hurt), a);
+            if (_hurt > 0.01f)
+                Corners(bar, 10f * s, Mathf.Max(2f, 3f * s), Color.Lerp(accent, damageColor, _hurt), a);
 
             Outlined(new Rect(bar.x, bar.y - 1f * s, bar.width - 8f * s, bar.height), $"{Mathf.CeilToInt(_health.Current)} / {Mathf.CeilToInt(max)}",
                 _numberStyle, Color.white, new Color(0.02f, 0.02f, 0.05f), 2f * s, a);
@@ -341,7 +287,7 @@ namespace Adilet
             var taken = RunUpgrades.Taken;
             if (taken.Count > 0)
             {
-                float iconY = frame.yMax + 14f * s;
+                float iconY = y0 + height + 14f * s;
                 float icon = 32f * s;
                 int shown = Mathf.Min(taken.Count, 10);
                 for (int i = 0; i < shown; i++)

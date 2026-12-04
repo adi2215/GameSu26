@@ -9,7 +9,7 @@ namespace Adilet.EditorTools
     /// Вела — главный героиня вместо капсулы TestPlayer.
     /// Модель, аниматор и пушку делает Исатай (Tools → Isatay → Setup Vela Character → Prefabs/Vela.prefab);
     /// здесь мы только ставим его префаб в визуал TestPlayer, отключаем его VelaAnimator
-    /// (он работает с PlayerController Исатая), находим дуло и добавляем супер-атаку.
+    /// (он работает с PlayerController Исатая), находим дуло и добавляем супер-атаку и эффекты рывка (DashFx).
     /// Папку Исатая не меняем — только ссылаемся на префаб.
     /// Tools → Adilet → 4. Make Vela The Hero (Open Scene) — то же самое для уже открытой сцены.
     /// </summary>
@@ -71,6 +71,16 @@ namespace Adilet.EditorTools
                 laser = Undo.AddComponent<VelaSuperLaser>(player.gameObject);
             SetObject(laser, "glowMaterial", fx.Glow);
             SetObject(laser, "overlayMaterial", fx.Overlay);
+
+            // Аниме-рывок: силуэты, линии скорости, пыль (ссылка на шейдер — чтобы он попал в билд)
+            var dashFx = player.GetComponent<DashFx>();
+            if (dashFx == null)
+                dashFx = Undo.AddComponent<DashFx>(player.gameObject);
+            var dashShader = Shader.Find("Adilet/DashInk");
+            if (dashShader == null)
+                Debug.LogWarning("[Adilet] Нет шейдера Adilet/DashInk (Art/Shaders/DashInk.shader) — рывок будет без эффектов.");
+            SetObject(dashFx, "inkShader", dashShader);
+            SetObject(dashFx, "glowMaterial", fx.Glow);
 
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(VelaPrefabPath);
             if (prefab == null)
