@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5bc8b1c22ff4a42508ae6ce527e05d32, type: 3}
+  m_Name: Spider_Leap
+  m_EditorClassIdentifier: 
+  minRange: 8
+  maxRange: 20
+  cooldown: 6
+  weight: 1.3
+  telegraphTime: 1.4
+  activeTime: 0.15
+  recoveryTime: 1.3
+  damage: 28
+  shape: 0
+  radius: 5
+  width: 4
+  length: 4
+  forwardOffset: 0
+  trackTargetDuringTelegraph: 1
+  telegraphTurnSpeed: 180
+  lungeDistance: 0
+  animatorTrigger: 
+  pose: 3
+  trackPortion: 0.45
+  jumpStart: 0.6
+  jumpHeight: 7
+  maxJumpDistance: 16

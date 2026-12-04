@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1fcbf5432e1a041ebb05a21ac7b0aa0f, type: 3}
+  m_Name: Spider_WallClimbRage
+  m_EditorClassIdentifier: 
+  minRange: 0
+  maxRange: 60
+  cooldown: 10
+  weight: 1.2
+  telegraphTime: 5.2
+  activeTime: 0.15
+  recoveryTime: 1.1
+  damage: 30
+  shape: 0
+  radius: 5
+  width: 4
+  length: 4
+  forwardOffset: 0
+  trackTargetDuringTelegraph: 0
+  telegraphTurnSpeed: 180
+  lungeDistance: 0
+  animatorTrigger: 
+  pose: 5
+  jumpEnd: 0.14
+  crawlEnd: 0.74
+  pounceStart: 0.8
+  clingHeight: 4.5
+  climbHeight: 7
+  crawlSpeed: 9
+  spitAt:
+  - 0.32
+  - 0.5
+  - 0.66
+  spitCount: 5
+  spitSpread: 34
+  spitSpeed: 15
+  spitDamage: 10

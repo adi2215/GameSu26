@@ -1,0 +1,38 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 631048fea3336493c89e5aa3c9acaf08, type: 3}
+  m_Name: Spider_WebSnare
+  m_EditorClassIdentifier: 
+  minRange: 5
+  maxRange: 22
+  cooldown: 8
+  weight: 1
+  telegraphTime: 1
+  activeTime: 0.1
+  recoveryTime: 0.9
+  damage: 0
+  shape: 1
+  radius: 3
+  width: 1.6
+  length: 22
+  forwardOffset: 2.5
+  trackTargetDuringTelegraph: 1
+  telegraphTurnSpeed: 140
+  lungeDistance: 0
+  animatorTrigger: 
+  pose: 2
+  strandSpeed: 34
+  strandRange: 24
+  hitRadius: 0.85
+  strandDamage: 6
+  rootTime: 1.4
+  pull: 9
