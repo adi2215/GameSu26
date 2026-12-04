@@ -77,6 +77,7 @@ namespace Adilet.EditorTools
             BuildFloatingWhiteWorld(w, rng);
             BuildExterior(w, m, rng, out var arrival, out var npc);
             var interior = BuildInterior(w, m, rng);
+            BuildFloor01Ruins(w); // руины из кита Исатая (колонны, обелиски, кольцо, зиккурат…)
             BuildWhiteParticles(m, w);
             BuildImpactVfx(m);
 

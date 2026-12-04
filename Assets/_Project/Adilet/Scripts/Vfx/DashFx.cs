@@ -9,12 +9,11 @@ namespace Adilet
     ///   • на старте — тёмный силуэт-послеобраз в позе отрыва, «размазанный» назад полосами;
     ///     по пути — ещё несколько силуэтов, каждый тает дизерингом и тянется сильнее;
     ///   • вертикальное чернильное кольцо + светящаяся волна там, откуда сорвалась (будто пробила воздух);
-    ///   • белые мультяшные клубы пыли из-под ног (назад и в стороны), на финише — поменьше вперёд;
     ///   • тёмные чернильные линии скорости и тонкие голубые энергетические — вдоль пути, втягиваются вперёд;
-    ///   • на финише — голубая дуга-разрез перед героиней с тёмной подложкой и искрой;
+    ///   • на финише — лёгкий толчок камеры (голубая дуга-разрез и круглые клубы пыли убраны);
     ///   • экран: лёгкая тряска, RGB-сдвиг и радиальный рывок.
     /// Всё живёт в игровом времени: хит-стоп и замедление «замораживают» эффект вместе с героиней.
-    /// Шейдер Adilet/DashInk (силуэты, чернила, пыль) + материал Adilet/Glow (энергия).
+    /// Шейдер Adilet/DashInk (силуэты, чернила) + материал Adilet/Glow (энергия).
     /// </summary>
     [DisallowMultipleComponent]
     public class DashFx : MonoBehaviour
@@ -28,9 +27,6 @@ namespace Adilet
         [SerializeField] private Color inkColor = new(0.03f, 0.035f, 0.085f, 0.92f);
         [SerializeField] private Color rimColor = new(0.42f, 0.88f, 1f, 1f);
         [SerializeField, ColorUsage(true, true)] private Color energyColor = new(0.55f, 1.6f, 2.6f, 1f);
-        [SerializeField] private Color puffColor = new(0.97f, 0.98f, 1f, 1f);
-        [SerializeField] private Color puffShade = new(0.66f, 0.72f, 0.87f, 1f);
-        [SerializeField] private Color puffOutline = new(0.1f, 0.12f, 0.22f, 1f);
 
         [Header("Силуэты-послеобразы")]
         [SerializeField, Range(0, 8)] private int afterimages = 4;
@@ -43,17 +39,14 @@ namespace Adilet
         [SerializeField] private int streaks = 16;
         [SerializeField, Range(0f, 1f)] private float energyStreakShare = 0.3f;
 
-        [Header("Кольцо, дуга, пыль")]
+        [Header("Кольцо на старте")]
         [SerializeField] private bool departureRing = true;
-        [SerializeField] private bool arrivalSlash = true;
-        [SerializeField] private int departurePuffs = 7;
-        [SerializeField] private int arrivalPuffs = 4;
 
         [Header("Экран")]
         [SerializeField] private float cameraShake = 0.14f;
         [SerializeField, Range(0f, 2f)] private float screenPulse = 1f;
 
-        private enum Kind { Afterimage, Streak, Crescent, Puff }
+        private enum Kind { Afterimage, Streak, Crescent }
 
         private sealed class Piece
         {
@@ -75,7 +68,6 @@ namespace Adilet
 
         private static readonly int ColorId = Shader.PropertyToID("_Color");
         private static readonly int RimColorId = Shader.PropertyToID("_RimColor");
-        private static readonly int ShadeColorId = Shader.PropertyToID("_ShadeColor");
         private static readonly int FadeId = Shader.PropertyToID("_Fade");
         private static readonly int SmearId = Shader.PropertyToID("_Smear");
 
@@ -85,9 +77,9 @@ namespace Adilet
         private readonly Dictionary<int, Material[]> _materialArrays = new();
         private readonly Dictionary<int, Mesh> _crescents = new();
         private MaterialPropertyBlock _block;
-        private Material _silhouette, _ink, _puff, _glow;
+        private Material _silhouette, _ink, _glow;
         private bool _ownsGlow, _failed;
-        private Mesh _streakMesh, _quadMesh;
+        private Mesh _streakMesh;
         private Transform _root;
 
         private bool _dashing;
@@ -136,10 +128,8 @@ namespace Adilet
             foreach (var mesh in _crescents.Values)
                 Destroy(mesh);
             if (_streakMesh != null) Destroy(_streakMesh);
-            if (_quadMesh != null) Destroy(_quadMesh);
             if (_silhouette != null) Destroy(_silhouette);
             if (_ink != null) Destroy(_ink);
-            if (_puff != null) Destroy(_puff);
             if (_ownsGlow && _glow != null) Destroy(_glow);
             if (_root != null) Destroy(_root.gameObject);
         }
@@ -159,11 +149,9 @@ namespace Adilet
                 return false;
             }
 
-            // Силуэты и пыль — «твёрдые» с дизерингом (пишут глубину, без сортировки);
-            // чернильные мазки — обычная прозрачность
+            // Силуэты — «твёрдые» с дизерингом (пишут глубину, без сортировки); чернильные мазки — обычная прозрачность
             _silhouette = MakeMaterial(shader, "DashFx Silhouette", 0f, BlendMode.One, BlendMode.Zero, true, CullMode.Off, 2460);
             _ink = MakeMaterial(shader, "DashFx Ink", 1f, BlendMode.SrcAlpha, BlendMode.OneMinusSrcAlpha, false, CullMode.Off, 3010);
-            _puff = MakeMaterial(shader, "DashFx Puff", 2f, BlendMode.One, BlendMode.Zero, true, CullMode.Off, 2465);
 
             _glow = glowMaterial;
             if (_glow == null)
@@ -177,7 +165,6 @@ namespace Adilet
             }
 
             _streakMesh = BuildStreak();
-            _quadMesh = BuildQuad();
             _root = new GameObject("DashFx (pieces)").transform;
             _root.gameObject.hideFlags = HideFlags.DontSave;
             return true;
@@ -233,16 +220,6 @@ namespace Adilet
                 GlowFx.Ring(chest, _direction, 0.4f, 1.7f, energyColor * 0.55f, 0.22f);
             }
 
-            // Клубы пыли из-под ног — назад и в стороны
-            for (int i = 0; i < departurePuffs; i++)
-            {
-                float angle = Random.Range(-105f, 105f);
-                Vector3 outward = Quaternion.AngleAxis(angle, Vector3.up) * -_direction;
-                Vector3 at = origin + outward * Random.Range(0.2f, 0.7f) + Vector3.up * Random.Range(0.15f, 0.55f);
-                Vector3 velocity = outward * Random.Range(2f, 4.5f) + Vector3.up * Random.Range(0.4f, 1.4f);
-                SpawnPuff(at, velocity, Random.Range(0.5f, 1.05f), Random.Range(0.35f, 0.55f));
-            }
-
             // Первая пачка линий скорости
             for (int i = 0; i < 5; i++)
                 SpawnStreak(origin, _direction, Random.value < energyStreakShare);
@@ -258,32 +235,6 @@ namespace Adilet
             _dashing = false;
             if (!completed || !isActiveAndEnabled || _silhouette == null)
                 return;
-
-            direction.y = 0f;
-            if (direction.sqrMagnitude > 0.0001f)
-                _direction = direction.normalized;
-            Vector3 end = transform.position;
-
-            // Дуга-разрез перед героиней: тёмная подложка + голубая энергия, передний край чуть приподнят
-            if (arrivalSlash)
-            {
-                Vector3 normal = (Vector3.up * 0.9f - _direction * 0.45f).normalized;
-                var plane = Quaternion.LookRotation(normal, _direction);
-                Vector3 center = end + Vector3.up * 1f;
-                SpawnCrescent(center, plane, 165f, 0.24f, 1.0f, 1.95f, 0.24f, inkColor, 0.8f, 28f, false);
-                SpawnCrescent(center + Vector3.up * 0.05f, plane, 155f, 0.3f, 0.9f, 1.8f, 0.2f, energyColor, 1f, 28f, true);
-                GlowFx.Star(center + Vector3.up * 0.2f + _direction * 1.3f, 1.1f, energyColor, 0.18f);
-            }
-
-            // Пыль на торможении — вперёд и в стороны
-            for (int i = 0; i < arrivalPuffs; i++)
-            {
-                float angle = Random.Range(-75f, 75f);
-                Vector3 outward = Quaternion.AngleAxis(angle, Vector3.up) * _direction;
-                Vector3 at = end + outward * Random.Range(0.3f, 0.7f) + Vector3.up * Random.Range(0.12f, 0.4f);
-                Vector3 velocity = outward * Random.Range(1.5f, 3f) + _direction * 1.5f + Vector3.up * Random.Range(0.3f, 0.9f);
-                SpawnPuff(at, velocity, Random.Range(0.35f, 0.75f), Random.Range(0.3f, 0.45f));
-            }
 
             TopDownCamera.Shake(cameraShake * 0.4f);
         }
@@ -381,24 +332,6 @@ namespace Adilet
                     piece.Transform.SetPositionAndRotation(piece.Position, rotation);
                     piece.Transform.localScale = new Vector3(radius, radius, 1f);
                     SetColor(piece, piece.Color, piece.Opacity * Mathf.Pow(1f - u, 1.3f));
-                    break;
-                }
-                case Kind.Puff:
-                {
-                    // Выпрыгивает (с перелётом), летит, тормозит, сдувается и тает
-                    piece.Position += piece.Velocity * dt;
-                    piece.Velocity *= Mathf.Exp(-5f * dt);
-                    float pop = u < 0.18f ? EaseOutBack(u / 0.18f) : 1f - 0.65f * EaseIn((u - 0.18f) / 0.82f);
-                    float size = piece.To * Mathf.Max(0f, pop);
-                    var facing = camera != null
-                        ? Quaternion.LookRotation(camera.transform.forward, camera.transform.up)
-                        : Quaternion.identity;
-                    piece.Transform.SetPositionAndRotation(piece.Position, facing);
-                    piece.Transform.localScale = new Vector3(size, size, 1f);
-                    _block.SetColor(ColorId, puffColor);
-                    _block.SetColor(ShadeColorId, puffShade);
-                    _block.SetColor(RimColorId, puffOutline);
-                    _block.SetFloat(FadeId, u < 0.55f ? 1f : 1f - (u - 0.55f) / 0.45f);
                     break;
                 }
             }
@@ -515,20 +448,6 @@ namespace Adilet
             Animate(piece, Camera.main, 0f);
         }
 
-        private void SpawnPuff(Vector3 position, Vector3 velocity, float size, float life)
-        {
-            var piece = Take(Kind.Puff, _puff, false);
-            if (piece == null)
-                return;
-
-            piece.Position = position;
-            piece.Velocity = velocity;
-            piece.To = size;
-            piece.Life = life;
-            piece.Filter.sharedMesh = _quadMesh;
-            Animate(piece, Camera.main, 0f);
-        }
-
         private Piece Take(Kind kind, Material material, bool glow)
         {
             Piece piece = null;
@@ -637,22 +556,6 @@ namespace Adilet
             return mesh;
         }
 
-        /// <summary>Квад 1×1 в плоскости XY (для пыли: круг вырезает шейдер).</summary>
-        private static Mesh BuildQuad()
-        {
-            var mesh = new Mesh { name = "DashPuff", hideFlags = HideFlags.DontSave };
-            mesh.SetVertices(new[]
-            {
-                new Vector3(-0.5f, -0.5f, 0f), new Vector3(0.5f, -0.5f, 0f),
-                new Vector3(-0.5f, 0.5f, 0f), new Vector3(0.5f, 0.5f, 0f),
-            });
-            mesh.SetUVs(0, new[] { new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 1f), new Vector2(1f, 1f) });
-            mesh.SetNormals(new[] { Vector3.back, Vector3.back, Vector3.back, Vector3.back });
-            mesh.SetColors(new[] { Color.white, Color.white, Color.white, Color.white });
-            mesh.SetTriangles(new[] { 0, 2, 1, 2, 3, 1 }, 0);
-            return mesh;
-        }
-
         /// <summary>Дуга-полумесяц радиуса 1 в плоскости XY, по центру — ось +Y; толще посередине, концы острые.</summary>
         private Mesh Crescent(float span, float thickness)
         {
@@ -672,7 +575,8 @@ namespace Adilet
                 float t = i / (float)segments;
                 float angle = (t - 0.5f) * span * Mathf.Deg2Rad;
                 var dir = new Vector3(Mathf.Sin(angle), Mathf.Cos(angle), 0f);
-                float shape = Mathf.Sin(Mathf.PI * t);
+                // sin(π) во float чуть меньше нуля, а дробная степень отрицательного — NaN: обрезаем снизу
+                float shape = Mathf.Max(0f, Mathf.Sin(Mathf.PI * t));
                 float width = thickness * Mathf.Pow(shape, 0.7f);
                 vertices[i * 2] = dir;
                 vertices[i * 2 + 1] = dir * (1f - width);

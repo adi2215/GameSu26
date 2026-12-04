@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 
 namespace Adilet
 {
@@ -12,10 +13,13 @@ namespace Adilet
     /// Настройки: музыка, общая громкость, полный экран (сохраняются, GameSettings).
     /// Управление: мышь, W/S или стрелки, Enter/Space/E, Esc — назад; геймпад — крестовина, South, East.
     /// «Играть» → меню гаснет, PlayPressed = true, пролог продолжается.
+    /// Пауза: в игре Esc (геймпад — Start) — то же меню, но ПАУЗА / ПРОДОЛЖИТЬ / НАСТРОЙКИ / ВЫЙТИ ИЗ ИГРЫ поверх
+    /// затемнённого мира; время стоит (Time.timeScale = 0), героиня не слушается. Esc — продолжить.
+    /// Меню-пауза появляется в любой сцене само (если сборщик не поставил MainMenu — создаётся при загрузке сцены).
     /// </summary>
     public class MainMenu : MonoBehaviour
     {
-        private enum Page { Hidden, Main, Settings, Leaving }
+        private enum Page { Hidden, Main, Settings, Leaving, Resuming }
         private enum ItemKind { Button, Slider, Toggle }
 
         private sealed class Item
@@ -38,7 +42,16 @@ namespace Adilet
         [SerializeField] private float appearTime = 1.4f;
         [SerializeField] private string footer = "W / S — выбор   ·   Enter — подтвердить   ·   Esc — назад";
 
+        [Header("Пауза (Esc в игре)")]
+        [SerializeField] private string pauseTitle = "ПАУЗА";
+        [SerializeField] private string pauseTagline = "Башня подождёт";
+        [SerializeField] private string pauseFooter = "W / S — выбор   ·   Enter — подтвердить   ·   Esc — продолжить";
+        [SerializeField, Range(0f, 1f)] private float pauseVeil = 0.5f;
+
+        /// <summary>Открыто меню (главное или пауза).</summary>
         public static bool IsOpen { get; private set; }
+        /// <summary>Игра на паузе (меню Esc).</summary>
+        public static bool IsPaused { get; private set; }
         public bool PlayPressed { get; private set; }
 
         private Page _page = Page.Hidden;
@@ -48,19 +61,55 @@ namespace Adilet
         private Vector2 _lastMouse;
         private Item _dragging;
 
-        private List<Item> _mainItems, _settingsItems;
-        private InputAction _up, _down, _left, _right, _confirm, _back;
+        private List<Item> _mainItems, _settingsItems, _pauseItems;
+        private InputAction _up, _down, _left, _right, _confirm, _back, _pause;
+
+        // Пауза
+        private bool _paused;
+        private float _pauseRequest;
+        private float _resumeScale = 1f;
+        private TestPlayer _pausedPlayer;
+        private bool _playerInputBefore;
 
         private Font _font;
         private GUIStyle _titleStyle, _taglineStyle, _itemStyle, _valueStyle, _footerStyle, _headerStyle, _glowStyle;
         private float _styleScale = -1f;
         private Texture2D _sideShade, _glowBar;
 
-        private List<Item> Items => _page == Page.Settings ? _settingsItems : _mainItems;
+        private List<Item> Items => _page == Page.Settings ? _settingsItems : _paused ? _pauseItems : _mainItems;
+
+        // =====================================================================
+        // Меню-пауза есть в каждой сцене
+        // =====================================================================
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            IsOpen = false;
+            IsPaused = false;
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void InstallPause()
+        {
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+            SceneManager.sceneLoaded += OnSceneLoaded;
+            EnsureInstance();
+        }
+
+        private static void OnSceneLoaded(Scene scene, LoadSceneMode mode) => EnsureInstance();
+
+        private static void EnsureInstance()
+        {
+            if (FindAnyObjectByType<MainMenu>(FindObjectsInactive.Include) == null)
+                new GameObject("PauseMenu").AddComponent<MainMenu>();
+        }
 
         /// <summary>Показать меню (вызывает IntroDirector).</summary>
         public void Open()
         {
+            if (_paused)
+                FinishResume();
             _page = Page.Main;
             _openTime = Time.unscaledTime;
             _focus = 0;
@@ -86,6 +135,12 @@ namespace Adilet
                         SetValue = v => GameSettings.SetFullscreen(v > 0.5f) },
                 new() { Label = "НАЗАД", Kind = ItemKind.Button, OnSubmit = () => SwitchPage(Page.Main) },
             };
+            _pauseItems = new List<Item>
+            {
+                new() { Label = "ПРОДОЛЖИТЬ", Kind = ItemKind.Button, OnSubmit = Resume },
+                new() { Label = "НАСТРОЙКИ", Kind = ItemKind.Button, OnSubmit = () => SwitchPage(Page.Settings) },
+                new() { Label = "ВЫЙТИ ИЗ ИГРЫ", Kind = ItemKind.Button, OnSubmit = Quit },
+            };
 
             _up = TestInput.CreateButton("MenuUp", "<Keyboard>/w", "<Keyboard>/upArrow", "<Gamepad>/dpad/up", "<Gamepad>/leftStick/up");
             _down = TestInput.CreateButton("MenuDown", "<Keyboard>/s", "<Keyboard>/downArrow", "<Gamepad>/dpad/down", "<Gamepad>/leftStick/down");
@@ -93,13 +148,14 @@ namespace Adilet
             _right = TestInput.CreateButton("MenuRight", "<Keyboard>/d", "<Keyboard>/rightArrow", "<Gamepad>/dpad/right");
             _confirm = TestInput.CreateButton("MenuConfirm", "<Keyboard>/enter", "<Keyboard>/space", "<Keyboard>/e", "<Gamepad>/buttonSouth");
             _back = TestInput.CreateButton("MenuBack", "<Keyboard>/escape", "<Gamepad>/buttonEast");
+            _pause = TestInput.CreateButton("Pause", "<Keyboard>/escape", "<Gamepad>/start");
 
             _font = Font.CreateDynamicFontFromOSFont(new[] { "Georgia", "Cambria", "Palatino Linotype", "Times New Roman", "Arial" }, 48);
             _sideShade = CreateSideShade();
             _glowBar = CreateGlowBar();
         }
 
-        private InputAction[] Actions() => new[] { _up, _down, _left, _right, _confirm, _back };
+        private InputAction[] Actions() => new[] { _up, _down, _left, _right, _confirm, _back, _pause };
 
         private void OnEnable()
         {
@@ -111,6 +167,8 @@ namespace Adilet
         {
             foreach (var a in Actions())
                 a?.Disable();
+            if (_paused)
+                FinishResume();
             IsOpen = false;
         }
 
@@ -126,12 +184,25 @@ namespace Adilet
         // Ввод
         // =====================================================================
 
-        private float Appear => Mathf.Clamp01((Time.unscaledTime - _openTime - appearDelay) / appearTime);
+        private float Appear => _paused
+            ? Mathf.Clamp01((Time.unscaledTime - _openTime) / 0.25f)
+            : Mathf.Clamp01((Time.unscaledTime - _openTime - appearDelay) / appearTime);
+
+        /// <summary>Доля ухода меню (0 — открыто, 1 — ушло).</summary>
+        private float LeaveProgress => _page switch
+        {
+            Page.Leaving => Mathf.Clamp01((Time.unscaledTime - _leaveTime) / 0.9f),
+            Page.Resuming => Mathf.Clamp01((Time.unscaledTime - _leaveTime) / 0.2f),
+            _ => 0f,
+        };
 
         private void Update()
         {
             if (_page == Page.Hidden)
+            {
+                TryOpenPause();
                 return;
+            }
 
             float dt = Time.unscaledDeltaTime;
             var items = Items;
@@ -149,8 +220,22 @@ namespace Adilet
                 return;
             }
 
+            if (_page == Page.Resuming)
+            {
+                if (Time.unscaledTime - _leaveTime > 0.2f)
+                    FinishResume();
+                return;
+            }
+
             if (Appear < 0.6f)
                 return;
+
+            // Esc / Start на паузе — продолжить (в настройках Esc — назад)
+            if (_paused && _page == Page.Main && _pause.WasPressedThisFrame())
+            {
+                Resume();
+                return;
+            }
 
             // Мышь
             var mouse = Mouse.current;
@@ -228,6 +313,94 @@ namespace Adilet
                 item.Hover = 0f;
         }
 
+        // =====================================================================
+        // Пауза
+        // =====================================================================
+
+        private void TryOpenPause()
+        {
+            if (_pause == null)
+                return;
+            // Нажатие запоминаем ненадолго: во время хит-стопа или замедления пауза откроется сразу после
+            if (_pause.WasPressedThisFrame())
+                _pauseRequest = Time.unscaledTime + 0.3f;
+            if (_pauseRequest <= 0f)
+                return;
+            if (Time.unscaledTime > _pauseRequest)
+            {
+                _pauseRequest = 0f;
+                return;
+            }
+
+            var player = FindAnyObjectByType<TestPlayer>();
+            if (!CanPause(player))
+                return;
+            _pauseRequest = 0f;
+            OpenPause(player);
+        }
+
+        /// <summary>Пауза — только в обычной игре: не в катсцене, диалоге, карточках, замедлении и не после смерти.</summary>
+        private static bool CanPause(TestPlayer player) =>
+            !IsOpen && player != null && player.InputEnabled && !player.IsDead && !UpgradeCardsUI.IsOpen &&
+            !GameHud.DialogueActive && !GameHud.LetterboxOn && Time.timeScale > 0.99f;
+
+        private void OpenPause(TestPlayer player)
+        {
+            _paused = true;
+            IsPaused = true;
+            IsOpen = true;
+            _pausedPlayer = player;
+            _playerInputBefore = player.InputEnabled;
+            player.InputEnabled = false;
+            _resumeScale = Time.timeScale;
+            Time.timeScale = 0f;
+
+            _page = Page.Main;
+            _openTime = Time.unscaledTime;
+            _focus = 0;
+            _dragging = null;
+            _mouseMoved = false;
+            foreach (var item in _pauseItems)
+                item.Hover = 0f;
+            Cursor.visible = true;
+            Cursor.lockState = CursorLockMode.None;
+        }
+
+        private void Resume()
+        {
+            if (!_paused || _page == Page.Resuming)
+                return;
+            GameSettings.Save();
+            _page = Page.Resuming;
+            _leaveTime = Time.unscaledTime;
+            _dragging = null;
+        }
+
+        /// <summary>Вернуть время и управление (через 0,2 с после «Продолжить» — клик по меню не станет ударом).</summary>
+        private void FinishResume()
+        {
+            if (!_paused)
+                return;
+            _paused = false;
+            IsPaused = false;
+            IsOpen = false;
+            _page = Page.Hidden;
+            Time.timeScale = _resumeScale > 0.001f ? _resumeScale : 1f;
+            if (_pausedPlayer != null)
+                _pausedPlayer.InputEnabled = _playerInputBefore;
+            _pausedPlayer = null;
+        }
+
+        private void LateUpdate()
+        {
+            // Пока пауза, время стоит. Если кто-то сменил его (конец хит-стопа и т.п.) — запомним это для «Продолжить»
+            if (_paused && _page != Page.Hidden && Time.timeScale != 0f)
+            {
+                _resumeScale = Time.timeScale;
+                Time.timeScale = 0f;
+            }
+        }
+
         private void Play()
         {
             _page = Page.Leaving;
@@ -264,10 +437,7 @@ namespace Adilet
             finally
             {
                 if (fx)
-                {
-                    float leaving = _page == Page.Leaving ? Mathf.Clamp01((Time.unscaledTime - _leaveTime) / 0.9f) : 0f;
-                    UiStylize.End(Mathf.Max((1f - Appear) * 0.6f, leaving * 0.8f));
-                }
+                    UiStylize.End(Mathf.Max((1f - Appear) * 0.6f, LeaveProgress * 0.8f));
             }
         }
 
@@ -277,7 +447,7 @@ namespace Adilet
             EnsureStyles(scale);
 
             float appear = Appear;
-            float leave = _page == Page.Leaving ? Mathf.Clamp01((Time.unscaledTime - _leaveTime) / 0.9f) : 0f;
+            float leave = LeaveProgress;
             float alpha = appear * (1f - leave);
             if (alpha <= 0.001f)
                 return;
@@ -285,6 +455,10 @@ namespace Adilet
             float t = Time.unscaledTime;
             float breathe = 0.85f + 0.15f * Mathf.Sin(t * 2f);
             var previous = GUI.color;
+
+            // Пауза: весь мир притемнён (видно, что игра стоит)
+            if (_paused)
+                DrawRect(new Rect(0f, 0f, Screen.width, Screen.height), new Color(0.02f, 0.03f, 0.07f, pauseVeil * alpha));
 
             // Тёмная дымка слева — чтобы текст читался на светлом мире
             GUI.color = new Color(1f, 1f, 1f, alpha);
@@ -295,7 +469,7 @@ namespace Adilet
 
             // Название
             float titleY = Screen.height * 0.18f;
-            string title = Spaced(gameTitle, 1);
+            string title = Spaced(_paused ? pauseTitle : gameTitle, 1);
             Vector2 titleSize = _titleStyle.CalcSize(new GUIContent(title));
             var titleRect = new Rect(left, titleY, titleSize.x + 20f, titleSize.y);
             GlowText(titleRect, title, _titleStyle, new Color(textColor.r, textColor.g, textColor.b, alpha),
@@ -305,7 +479,8 @@ namespace Adilet
             GlowBar(new Rect(left, titleRect.yMax + 4f * scale, lineWidth, 3f * scale), alpha * breathe, scale);
 
             _taglineStyle.normal.textColor = new Color(0.85f, 0.9f, 1f, 0.85f * alpha);
-            GUI.Label(new Rect(left, titleRect.yMax + 16f * scale, Screen.width * 0.5f, 34f * scale), tagline, _taglineStyle);
+            GUI.Label(new Rect(left, titleRect.yMax + 16f * scale, Screen.width * 0.5f, 34f * scale), _paused ? pauseTagline : tagline,
+                _taglineStyle);
 
             // Пункты
             var items = Items;
@@ -367,7 +542,8 @@ namespace Adilet
             }
 
             _footerStyle.normal.textColor = new Color(1f, 1f, 1f, 0.55f * alpha);
-            GUI.Label(new Rect(left, Screen.height - 60f * scale, Screen.width * 0.6f, 30f * scale), footer, _footerStyle);
+            GUI.Label(new Rect(left, Screen.height - 60f * scale, Screen.width * 0.6f, 30f * scale), _paused ? pauseFooter : footer,
+                _footerStyle);
             GUI.color = previous;
         }
 
