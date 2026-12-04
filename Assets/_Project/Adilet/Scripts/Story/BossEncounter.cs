@@ -34,6 +34,8 @@ namespace Adilet
         [SerializeField] private string victorySubtitle = "Путь наверх открыт";
         [Tooltip("Лифт наверх: проснётся после победы.")]
         [SerializeField] private TowerLift lift;
+        [Tooltip("Призраки в этом радиусе от босса освобождаются после победы.")]
+        [SerializeField] private float releaseRadius = 30f;
         [Tooltip("Сколько ждать сцену смерти босса, если она зависла.")]
         [SerializeField] private float maxDeathSequenceTime = 8f;
 
@@ -204,6 +206,9 @@ namespace Adilet
             GameHud.ShowTitle(victoryTitle, victorySubtitle, 4f);
             if (exitGate != null)
                 exitGate.Open();
+
+            // Души, которых держал Страж, свободны: взлетают и тают
+            Ghost.ReleaseAll(boss.transform.position, releaseRadius);
 
             yield return new WaitForSeconds(1.2f);
             if (lift != null)

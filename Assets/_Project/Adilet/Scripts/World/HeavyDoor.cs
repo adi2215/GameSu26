@@ -23,6 +23,12 @@ namespace Adilet
         [Tooltip("Свет за вратами (включается при открытии).")]
         [SerializeField] private GameObject innerLight;
 
+        [Header("Камера при открытии")]
+        [Tooltip("Камера отъезжает назад, чтобы были видны огромные створки.")]
+        [SerializeField] private float cameraDistance = 38f;
+        [SerializeField] private float cameraPitch = 24f;
+        [SerializeField] private float cameraHold = 3.6f;
+
         public event Action Opened;
         public bool IsOpen { get; private set; }
 
@@ -53,6 +59,10 @@ namespace Adilet
             GameHud.SetLetterbox(true);
             if (innerLight != null)
                 innerLight.SetActive(true);
+
+            // Камера отъезжает назад: видны врата целиком
+            int shot = TopDownCamera.PlayShot(cameraPitch, cameraDistance, focus: transform,
+                focusOffset: Vector3.up * (doorHeight * 0.3f), sharpness: 1.1f);
 
             // Первый удар: створки сдвинулись с места
             TopDownCamera.Shake(0.6f);
@@ -87,12 +97,13 @@ namespace Adilet
                     DustBurst(3);
                 }
 
-                // Управление возвращаем, когда щель уже видна — можно идти навстречу свету
-                if (!controlReturned && t > 0.35f)
+                // Управление и камеру возвращаем, когда щель уже видна — можно идти навстречу свету
+                if (!controlReturned && time > cameraHold)
                 {
                     controlReturned = true;
                     Player.InputEnabled = true;
                     GameHud.SetLetterbox(false);
+                    TopDownCamera.ClearShot(1.2f, shot);
                 }
 
                 yield return null;
@@ -107,6 +118,7 @@ namespace Adilet
             {
                 Player.InputEnabled = true;
                 GameHud.SetLetterbox(false);
+                TopDownCamera.ClearShot(1.2f, shot);
             }
 
             _opening = false;

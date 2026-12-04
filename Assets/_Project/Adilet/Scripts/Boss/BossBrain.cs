@@ -119,6 +119,10 @@ namespace Adilet
         private readonly HashSet<int> _animatorParameters = new();
 
         private Vector3 _pendingMove;
+
+        // Внешние силы: отброс и замедление (например, супер-лазер Велы)
+        private Vector3 _push;
+        private float _slowFactor = 1f, _slowTimer;
         private float _verticalVelocity;
 
         private Vector3 _visualBaseScale = Vector3.one;
@@ -200,9 +204,19 @@ namespace Adilet
                     _verticalVelocity = -2f;
                 _verticalVelocity += gravity * dt;
 
-                _controller.Move(_pendingMove + Vector3.up * (_verticalVelocity * dt));
+                // Замедление гасит собственное движение, отброс добавляется сверху
+                if (_slowTimer > 0f)
+                    _pendingMove *= _slowFactor;
+                _controller.Move(_pendingMove + _push * dt + Vector3.up * (_verticalVelocity * dt));
             }
             _pendingMove = Vector3.zero;
+            _push = Vector3.MoveTowards(_push, Vector3.zero, 20f * dt);
+            if (_slowTimer > 0f)
+            {
+                _slowTimer -= dt;
+                if (_slowTimer <= 0f)
+                    _slowFactor = 1f;
+            }
 
             UpdateVisual(dt);
         }
@@ -264,6 +278,9 @@ namespace Adilet
             _readyTime.Clear();
             _verticalVelocity = 0f;
             _pendingMove = Vector3.zero;
+            _push = Vector3.zero;
+            _slowTimer = 0f;
+            _slowFactor = 1f;
             SetAttackStep(null, AttackStep.None, 0f);
 
             if (visual != null)
@@ -344,6 +361,21 @@ namespace Adilet
         internal void Move(Vector3 velocity, float dt)
         {
             _pendingMove += velocity * dt;
+        }
+
+        /// <summary>Оттолкнуть (скорость гаснет сама). В полёте не действует.</summary>
+        public void Push(Vector3 velocity)
+        {
+            velocity.y = 0f;
+            if (velocity.sqrMagnitude > _push.sqrMagnitude)
+                _push = velocity;
+        }
+
+        /// <summary>Замедлить собственное движение: factor 0..1 на duration секунд.</summary>
+        public void ApplySlow(float factor, float duration)
+        {
+            _slowFactor = Mathf.Min(_slowTimer > 0f ? _slowFactor : 1f, Mathf.Clamp01(factor));
+            _slowTimer = Mathf.Max(_slowTimer, duration);
         }
 
         internal bool TryPickAttack(out BossAttack attack)
