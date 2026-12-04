@@ -24,6 +24,7 @@ namespace Isatay
         private Transform _player;
         private float _goAt = -1f;
         private bool _given;
+        private static float _nextFullHint;
 
         public void Init(GhostSoulSpawner spawner) => _spawner = spawner;
 
@@ -51,7 +52,15 @@ namespace Isatay
                     return;
                 // Место в шкале занимаем сразу — чтобы кучка не «перелила» ульту
                 if (!SoulCharge.Instance.Reserve(amount))
+                {
+                    // Шкала полна (или идёт супер-атака) — душа ждёт. Объясняем, почему она не летит
+                    if (SoulCharge.Instance.IsFull && Time.unscaledTime >= _nextFullHint)
+                    {
+                        _nextFullHint = Time.unscaledTime + 12f;
+                        GameHud.ShowHint("Сила душ полна — потрать её супер-атакой [Q], и души снова потянутся", 3.5f);
+                    }
                     return;
+                }
                 _goAt = Time.time + Random.Range(delay.x, delay.y);
                 return;
             }

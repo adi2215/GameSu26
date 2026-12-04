@@ -74,7 +74,11 @@ namespace Isatay
             {
                 if (Retreating)
                     Abort();
+                // Здоровье после гибели героини не сбрасывается (отметки BossCheckpoints) —
+                // пройденные пороги, что остались выше текущего здоровья, второй раз не срабатывают
                 _nextThreshold = 0;
+                while (_nextThreshold < thresholds.Length && _health.Normalized <= thresholds[_nextThreshold])
+                    _nextThreshold++;
                 if (_brood.Count > 0)
                     ClearBrood(false);
                 SpiderWebPatch.ClearAll();
