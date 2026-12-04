@@ -217,13 +217,41 @@ namespace Adilet
         private void OnGUI()
         {
             GUI.depth = -10; // поверх GameHud
+            bool cards = _options != null;
+            bool gifts = !cards && showGiftsPanel && RunUpgrades.Taken.Count > 0;
+            if (!cards && !gifts)
+                return;
+
             float scale = Mathf.Max(0.5f, Screen.height / 1080f);
             EnsureStyles(scale);
 
-            if (_options != null)
-                DrawCards(scale);
-            else if (showGiftsPanel && RunUpgrades.Taken.Count > 0)
-                DrawGiftsPanel(scale);
+            bool fx = UiStylize.Begin();
+            try
+            {
+                if (cards)
+                    DrawCards(scale);
+                else
+                    DrawGiftsPanel(scale);
+            }
+            finally
+            {
+                if (fx)
+                    UiStylize.End(cards ? CardsGlitch() : 0f);
+            }
+        }
+
+        /// <summary>Помехи при появлении карточек и в момент выбора.</summary>
+        private float CardsGlitch()
+        {
+            float opened = Time.unscaledTime - _openTime;
+            float glitch = opened < 0.35f ? (1f - opened / 0.35f) * 0.8f : 0f;
+            if (_picked >= 0)
+            {
+                float picked = Time.unscaledTime - _pickTime;
+                if (picked < 0.25f)
+                    glitch = Mathf.Max(glitch, 0.6f);
+            }
+            return glitch;
         }
 
         private void DrawCards(float scale)

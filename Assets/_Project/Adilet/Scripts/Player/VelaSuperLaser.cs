@@ -8,6 +8,8 @@ namespace Adilet
 {
     /// <summary>
     /// Супер-атака Велы — аниме-лазер из пушки.
+    ///   Режим «одним нажатием» (oneClick, по умолчанию): нажал Q — короткий автоматический сбор энергии
+    ///     и сразу выстрел полной силы. Иначе — зажать и отпустить, как описано ниже.
     ///   Зажать Q (геймпад: LT) — заряд: энергия стягивается в дуло (искры летят внутрь, растёт шар,
     ///     крутятся кольца, бьют молнии, под ногами руна, экран «втягивается», камера подъезжает).
     ///     Вела замедляется и поворачивается к курсору. Рывок отменяет заряд.
@@ -22,7 +24,11 @@ namespace Adilet
     {
         private enum Phase { Ready, Charging, Firing, Cooldown }
 
-        [Header("Заряд (зажать Q)")]
+        [Header("Заряд")]
+        [Tooltip("Одно нажатие Q: быстрый автоматический заряд и выстрел полной силы.")]
+        [SerializeField] private bool oneClick = true;
+        [Tooltip("Сколько длится автоматический заряд в режиме одного нажатия.")]
+        [SerializeField] private float quickChargeTime = 0.35f;
         [SerializeField] private float fullChargeTime = 1.4f;
         [SerializeField, Range(0f, 1f)] private float minCharge = 0.3f;
         [SerializeField, Range(0f, 1f)] private float chargeMoveSpeed = 0.35f;
@@ -37,7 +43,18 @@ namespace Adilet
         [Tooltip("Как быстро луч поворачивается за курсором (градусов в секунду).")]
         [SerializeField] private float beamTurnSpeed = 110f;
         [SerializeField] private float recoil = 3f;
-        [SerializeField] private float cooldown = 6f;
+        [SerializeField] private float cooldown = 4f;
+
+        [Header("Удар по врагам")]
+        [Tooltip("С какой скоростью луч отталкивает босса.")]
+        [SerializeField] private float enemyPush = 9f;
+        [Tooltip("Пока луч попадает, босс двигается медленнее (множитель).")]
+        [SerializeField, Range(0f, 1f)] private float enemySlow = 0.3f;
+
+        [Header("Камера")]
+        [Tooltip("Камера отъезжает назад, пока бьёт лазер.")]
+        [SerializeField] private float firingCameraDistance = 27f;
+        [SerializeField] private float firingCameraPitch = 34f;
 
         [Header("Цвета")]
         [SerializeField] private Color energyColor = new(0.45f, 0.85f, 1f);
@@ -184,7 +201,7 @@ namespace Adilet
 
             SetChargeVisible(true);
             _particles.Play();
-            _shotId = TopDownCamera.PlayShot(pitch: 40f, distance: 14f, sharpness: 1.2f);
+            _shotId = TopDownCamera.PlayShot(pitch: 40f, distance: 15f, sharpness: oneClick ? 3f : 1.2f);
             ImpactVfx.Dust(transform.position, 1.2f, 8);
         }
 
@@ -197,13 +214,22 @@ namespace Adilet
                 return;
             }
 
-            _charge = Mathf.MoveTowards(_charge, 1f, dt / Mathf.Max(0.05f, fullChargeTime));
-            _player.FaceDirection(_player.GetAimDirection(), chargeTurnSpeed);
+            float chargeTime = oneClick ? quickChargeTime : fullChargeTime;
+            _charge = Mathf.MoveTowards(_charge, 1f, dt / Mathf.Max(0.05f, chargeTime));
+            _player.FaceDirection(_player.GetAimDirection(), oneClick ? chargeTurnSpeed * 2f : chargeTurnSpeed);
 
             if (!_fullReached && _charge >= 1f)
             {
                 _fullReached = true;
                 FullChargePing();
+            }
+
+            // Одно нажатие: как только заряд полный — выстрел
+            if (oneClick)
+            {
+                if (_charge >= 1f)
+                    StartCoroutine(FireRoutine(1f));
+                return;
             }
 
             if (!_super.IsPressed())
@@ -294,8 +320,9 @@ namespace Adilet
             Time.timeScale = 1f;
             _slowMotion = false;
 
-            // 2. Импакт-кадры и залп
+            // 2. Импакт-кадры и залп; камера отъезжает назад
             m = _player.MuzzlePosition;
+            _shotId = TopDownCamera.PlayShot(firingCameraPitch, firingCameraDistance, sharpness: 2.5f);
             ScreenFx.ImpactFrames(power > 0.85f ? 4 : 2, 0.05f, true, 0.85f, m);
             ScreenFx.Pulse(radial: 0.32f, split: 18f, chromatic: 1f, motion: 1f, lens: -0.6f, white: 0.35f * power,
                 duration: 1.1f, worldCenter: m);
@@ -423,6 +450,14 @@ namespace Adilet
                     continue;
                 if (!_hitThisTick.Add(damageable))
                     continue;
+
+                // Луч отталкивает босса и прижимает его — не убежит
+                var boss = col.GetComponentInParent<BossBrain>();
+                if (boss != null)
+                {
+                    boss.Push(direction * enemyPush);
+                    boss.ApplySlow(enemySlow, tickInterval * 2.5f);
+                }
 
                 Vector3 point = hit.distance <= 0f ? col.bounds.ClosestPoint(origin) : hit.point;
                 damageable.TakeDamage(new DamageInfo(damage, gameObject, Team.Player, point, direction));
@@ -757,6 +792,20 @@ namespace Adilet
             if (!showMeter || UpgradeCardsUI.IsOpen || (!_player.InputEnabled && !IsBusy))
                 return;
 
+            bool fx = UiStylize.Begin(); // интерфейс «под эффекты»
+            try
+            {
+                DrawMeter();
+            }
+            finally
+            {
+                if (fx)
+                    UiStylize.End();
+            }
+        }
+
+        private void DrawMeter()
+        {
             float scale = Mathf.Max(0.5f, Screen.height / 1080f);
             _labelStyle ??= new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
             _labelStyle.fontSize = Mathf.RoundToInt(18 * scale);
@@ -772,7 +821,7 @@ namespace Adilet
             {
                 case Phase.Charging:
                     fill = _charge;
-                    label = _charge >= 1f ? "СУПЕР — ОТПУСТИ!" : "СУПЕР — ЗАРЯД";
+                    label = !oneClick && _charge >= 1f ? "СУПЕР — ОТПУСТИ!" : "СУПЕР — ЗАРЯД";
                     barColor = Color.Lerp(energyColor, Color.white, _charge >= 1f ? Mathf.PingPong(Time.unscaledTime * 6f, 1f) : 0f);
                     break;
                 case Phase.Firing:
@@ -787,7 +836,7 @@ namespace Adilet
                     break;
                 default:
                     fill = 1f;
-                    label = "СУПЕР  [Q] зажать";
+                    label = oneClick ? "СУПЕР  [Q]" : "СУПЕР  [Q] зажать";
                     barColor = Color.Lerp(energyColor, Color.white, 0.4f * Mathf.PingPong(Time.unscaledTime * 1.5f, 1f) + _readyFlash);
                     break;
             }

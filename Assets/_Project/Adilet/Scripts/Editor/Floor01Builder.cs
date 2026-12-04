@@ -86,7 +86,11 @@ namespace Adilet.EditorTools
             var player = BuildTestPlayer(arrival.position, arrival.rotation, playerMaterials);
 
             // Системы
-            new GameObject("GameHud").AddComponent<GameHud>();
+            var hud = new GameObject("GameHud");
+            var hudComponent = hud.AddComponent<GameHud>();
+            // Интерфейс «под эффекты»: ссылка на шейдер, чтобы он попал в сборку игры
+            SetObject(hudComponent, "uiStylizeShader", Shader.Find("Hidden/Adilet/UiStylize"));
+            BuildHeroPortrait(hud); // мини-окошко героини с анимированным портретом
             var fxGo = new GameObject("ScreenFx");
             fxGo.AddComponent<Volume>();
             fxGo.AddComponent<ScreenFx>();
@@ -147,6 +151,11 @@ namespace Adilet.EditorTools
             BuildLiftVista(w, m);
             SetObject(encounter, "lift", lift.Lift);
             new GameObject("UpgradeCardsUI").AddComponent<UpgradeCardsUI>();
+
+            // Души Башни (призраки), главное меню и музыка
+            var ghostTemplate = BuildGhosts(m, BossHallCenter, LiftTopHeight);
+            SetObject(lift.Lift, "ghostTemplate", ghostTemplate);
+            BuildMainMenu(intro);
 
             SetupFloor01PostProcessing();
 
@@ -344,6 +353,25 @@ namespace Adilet.EditorTools
             return CreateMarker("TowerLookTarget", root, new Vector3(0f, 150f, 0f), Quaternion.identity);
         }
 
+        /// <summary>
+        /// Отодвинуть глыбу вбок от дороги и площади перед Башней: она не должна врезаться в пол
+        /// и висеть между камерой и героем (дорога |x| &lt; 4.5, z −140…−86; площадь |x| &lt; 18, z −86…−60).
+        /// </summary>
+        private static Vector3 KeepClearOfWalkways(Vector3 position, float size)
+        {
+            float margin = size * 0.9f + 2f;
+            bool overRoad = Mathf.Abs(position.x) < 4.5f + margin && position.z > -140f - margin && position.z < -86f + margin;
+            bool overPlaza = Mathf.Abs(position.x) < 18f + margin && position.z > -86f - margin && position.z < -60f + margin;
+            bool inBand = position.y > -margin - 2f && position.y < 30f + margin;
+            if (!(overRoad || overPlaza) || !inBand)
+                return position;
+
+            float clearX = (overPlaza ? 18f : 4.5f) + margin + 2f;
+            float side = position.x >= 0f ? 1f : -1f;
+            position.x = side * Mathf.Max(Mathf.Abs(position.x), clearX);
+            return position;
+        }
+
         /// <summary>Отодвинуть глыбу от шахты лифта и от мест, где во время подъёма стоит камера.</summary>
         private static Vector3 KeepClearOfLift(Vector3 position, float size)
         {
@@ -368,7 +396,8 @@ namespace Adilet.EditorTools
             {
                 Vector3 along = Vector3.Lerp(vistaPoint, Vector3.zero, Range(rng, 0.2f, 0.7f));
                 Vector3 position = along + new Vector3(Range(rng, -60f, 60f), Range(rng, -30f, 80f), Range(rng, -20f, 20f));
-                CreateWhiteChunk(root, "VistaChunk_" + i, position, Range(rng, 3f, 12f), w, rng);
+                float size = Range(rng, 3f, 12f);
+                CreateWhiteChunk(root, "VistaChunk_" + i, KeepClearOfWalkways(position, size), size, w, rng);
             }
         }
 
@@ -480,7 +509,8 @@ namespace Adilet.EditorTools
             {
                 float side = i % 2 == 0 ? -1f : 1f;
                 Vector3 position = new Vector3(side * Range(rng, 10f, 40f), Range(rng, -25f, 6f), Range(rng, -150f, -70f));
-                CreateWhiteChunk(root, "RoadChunk_" + i, position, Range(rng, 1.5f, 6f), w, rng);
+                float size = Range(rng, 1.5f, 6f);
+                CreateWhiteChunk(root, "RoadChunk_" + i, KeepClearOfWalkways(position, size), size, w, rng);
             }
 
             // Каменные стражи по бокам врат
@@ -640,17 +670,18 @@ namespace Adilet.EditorTools
             BuildSplitFloor(root, "Bridge", new Vector3(0f, 0f, 1.8f), new Vector2(4.5f, 21.6f), w.Floor, w.Glow, -0.02f);
             var bridgeCheckpoint = CreateMarker("Checkpoint_Bridge", root, new Vector3(0f, 0f, -6f), Quaternion.identity);
             CreateZone(root, "Zone_Shoot", new Vector3(0f, 1.5f, -6f), new Vector3(4.5f, 4f, 4f),
-                "ПКМ — выстрел в сторону курсора. Сбей красные мишени по краям моста", bridgeCheckpoint);
+                "ПКМ — выстрел в сторону курсора. Сбей красные кристаллы у врат Стража", bridgeCheckpoint);
             CreateZone(root, "Zone_Super", new Vector3(0f, 1.5f, 5f), new Vector3(4.5f, 4f, 3f),
                 "Зажми Q — Вела заряжает пушку. Отпусти — супер-лазер", null);
 
-            var shootTargets = new Health[3];
-            Vector3[] spots = { new(-13f, 0f, -3f), new(13f, 0f, 3f), new(-12f, 0f, 8f) };
+            // Красные кристаллы — по бокам у самых врат Стража, на площадках рядом с мостом (проход свободен)
+            Vector3[] spots = { new(-5.2f, 0f, 9.2f), new(5.2f, 0f, 9.2f) };
+            var shootTargets = new Health[spots.Length];
             for (int i = 0; i < spots.Length; i++)
             {
                 CreateBlock(PrimitiveType.Cube, "TargetPlatform_" + i, root, spots[i] + Vector3.down * 0.3f, new Vector3(3f, 0.6f, 3f), w.Pedestal, true);
-                shootTargets[i] = BuildTarget(root, "ShootTarget_" + i, spots[i], w.GlowWarm, w, 20f);
                 CreateWhiteChunk(root, "TargetRoot_" + i, spots[i] + Vector3.down * 4f, 2.5f, w, rng);
+                shootTargets[i] = BuildTarget(root, "ShootTarget_" + i, spots[i], w.GlowWarm, w, 20f);
             }
 
             refs.EntryGate = BuildGate(root, "Gate_Bridge", new Vector3(0f, 3f, 11.4f), w);
@@ -681,6 +712,10 @@ namespace Adilet.EditorTools
             for (int i = 0; i < 12; i++)
             {
                 float angle = (i + 0.5f) * Mathf.PI * 2f / 12f;
+                // Колонны у входа (мост) и выхода (к лифту) не ставим: они закрывали обзор и кристаллы
+                float degrees = angle * Mathf.Rad2Deg;
+                if (Mathf.Abs(Mathf.DeltaAngle(degrees, 180f)) < 20f || Mathf.Abs(Mathf.DeltaAngle(degrees, 0f)) < 20f)
+                    continue;
                 CreateBlock(PrimitiveType.Cube, "HallColumn_" + i, hall, Dir(angle) * (BossHallRadius + 4f) + Vector3.up * -10f,
                     new Vector3(3f, 80f, 3f), w.Pillar, false);
             }

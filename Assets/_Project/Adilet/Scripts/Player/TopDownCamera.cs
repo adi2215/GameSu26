@@ -138,6 +138,26 @@ namespace Adilet
             c._returnTimer = 3.5f / c._shotSharpness;
         }
 
+        /// <summary>
+        /// Эффектный отъезд камеры назад на duration секунд (открытие врат и т.п.), потом возврат игроку.
+        /// focus — на что смотреть (null = игрок). Возвращает номер плана.
+        /// </summary>
+        public static int PullBack(float distance, float duration, Transform focus = null, float pitch = 30f,
+            Vector3 focusOffset = default, float sharpness = 1.4f)
+        {
+            if (_instance == null)
+                return 0;
+            int id = PlayShot(pitch, distance, null, 0f, 0f, focus, focusOffset, sharpness);
+            _instance.StartCoroutine(_instance.ClearAfter(id, duration, sharpness));
+            return id;
+        }
+
+        private System.Collections.IEnumerator ClearAfter(int id, float delay, float sharpness)
+        {
+            yield return new WaitForSecondsRealtime(delay);
+            ClearShot(sharpness, id);
+        }
+
         /// <summary>Сменить основной поворот камеры (и значение для сброса на C). Например, после лифта.</summary>
         public static void SetBaseYaw(float newYaw)
         {

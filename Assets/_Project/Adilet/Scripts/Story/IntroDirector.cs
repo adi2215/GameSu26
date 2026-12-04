@@ -5,9 +5,12 @@ using UnityEngine.InputSystem;
 namespace Adilet
 {
     /// <summary>
-    /// Пролог: из белого проявляется общий план — башня вдалеке, камера медленно плывёт,
-    /// заголовок. Затем белый переход, и игрок оказывается у подножия башни.
-    /// Space / Esc / Enter — пропустить общий план.
+    /// Пролог: из белого проявляется общий план — башня вдалеке.
+    /// Если задано главное меню — камера медленно «дышит» на общем плане (башня справа от меню),
+    /// пока игрок не нажмёт «Играть». Затем камера плывёт к башне, заголовок, белый переход,
+    /// и игрок оказывается у подножия башни. Там героиня говорит первую реплику в мини-окошке (HeroPortrait),
+    /// после неё — подсказка, куда идти.
+    /// Space / Esc / Enter — пропустить общий план (не меню).
     /// </summary>
     public class IntroDirector : MonoBehaviour
     {
@@ -28,9 +31,19 @@ namespace Adilet
         [SerializeField] private float gameplayFogDensity = 0.007f;
 
         [Header("Тексты")]
-        [SerializeField] private string title = "БАШНЯ";
-        [SerializeField] private string subtitle = "Пролог";
+        [SerializeField] private string title = "ПРОЛОГ";
+        [SerializeField] private string subtitle = "У подножия Башни";
+
+        [Header("Главное меню")]
+        [Tooltip("Пусто — пролог начинается сразу, без меню.")]
+        [SerializeField] private MainMenu mainMenu;
+        [Tooltip("Насколько повернуть камеру влево в меню, чтобы башня была справа от пунктов.")]
+        [SerializeField] private float menuYawOffset = -12f;
         [SerializeField] private string arrivalHint = "Подойди к Хранителю у врат";
+        [Tooltip("Реплика героини в мини-окошке после прибытия. Пусто — без реплики.")]
+        [SerializeField] private string arrivalLine = "Вот я и добралась до Башни…";
+        [Tooltip("Через сколько секунд после прибытия (белая вспышка гаснет ~1.6 с).")]
+        [SerializeField] private float arrivalLineDelay = 1.8f;
 
         [Tooltip("Выключи, чтобы сразу начинать у башни (удобно при разработке).")]
         [SerializeField] private bool playIntro = true;
@@ -64,9 +77,29 @@ namespace Adilet
             camera.fieldOfView = vistaFieldOfView;
             RenderSettings.fogDensity = vistaFogDensity;
 
-            GameHud.SetLetterbox(true);
             ScreenFx.SetWhite(1f);
             ScreenFx.FadeWhite(0f, 2.5f);
+
+            // Главное меню: камера медленно дышит на общем плане, пока не нажмут «Играть»
+            Vector3 menuPosition = vistaStart.position;
+            bool hadMenu = mainMenu != null && mainMenu.isActiveAndEnabled;
+            if (hadMenu)
+            {
+                mainMenu.Open();
+                float idle = 0f;
+                while (!mainMenu.PlayPressed)
+                {
+                    idle += Time.unscaledDeltaTime;
+                    menuPosition = vistaStart.position + new Vector3(
+                        Mathf.Sin(idle * 0.11f) * 6f, Mathf.Sin(idle * 0.07f) * 2.5f, Mathf.Sin(idle * 0.05f) * 4f);
+                    cameraTransform.position = menuPosition;
+                    cameraTransform.rotation = Quaternion.LookRotation(lookTarget.position - menuPosition) *
+                                               Quaternion.Euler(0f, menuYawOffset, 0f);
+                    yield return null;
+                }
+            }
+
+            GameHud.SetLetterbox(true);
 
             float time = 0f;
             bool titled = false;
@@ -74,8 +107,12 @@ namespace Adilet
             {
                 time += Time.deltaTime;
                 float k = Mathf.SmoothStep(0f, 1f, time / vistaDuration);
-                cameraTransform.position = Vector3.Lerp(vistaStart.position, vistaEnd.position, k);
-                cameraTransform.rotation = Quaternion.LookRotation(lookTarget.position - cameraTransform.position);
+                // Из позы меню камера плавно уходит на путь общего плана
+                float blend = hadMenu ? Mathf.SmoothStep(0f, 1f, time / 2.5f) : 1f;
+                Vector3 path = Vector3.Lerp(vistaStart.position, vistaEnd.position, k);
+                cameraTransform.position = Vector3.Lerp(menuPosition, path, blend);
+                cameraTransform.rotation = Quaternion.LookRotation(lookTarget.position - cameraTransform.position) *
+                                           Quaternion.Euler(0f, hadMenu ? menuYawOffset * (1f - blend) : 0f, 0f);
 
                 if (!titled && time > 2f)
                 {
@@ -112,6 +149,22 @@ namespace Adilet
 
             GameHud.SetLetterbox(false);
             player.InputEnabled = true;
+            StartCoroutine(ArrivalLineThenHint());
+        }
+
+        /// <summary>Героиня говорит реплику в мини-окошке; когда она напечатана — подсказка, куда идти.</summary>
+        private IEnumerator ArrivalLineThenHint()
+        {
+            if (!string.IsNullOrEmpty(arrivalLine) && HeroPortrait.Exists)
+            {
+                yield return new WaitForSecondsRealtime(arrivalLineDelay);
+                HeroPortrait.Say(arrivalLine);
+                yield return null;
+                while (HeroPortrait.IsTyping)
+                    yield return null;
+                yield return new WaitForSecondsRealtime(1.2f);
+            }
+
             if (!string.IsNullOrEmpty(arrivalHint))
                 GameHud.ShowHint(arrivalHint, 6f);
         }

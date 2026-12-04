@@ -16,7 +16,7 @@ namespace Adilet.EditorTools
     public static partial class AdiletSetupMenu
     {
         private const string VelaPrefabPath = "Assets/_Project/Isatay/Prefabs/Vela.prefab";
-        private const float VelaScale = 1.3f; // ~2 м: как капсула и CharacterController игрока
+        private const float VelaScale = 1.6f; // ~2,4 м: крупнее, чтобы героиню было хорошо видно сверху
 
         private struct FxMaterials
         {
@@ -119,6 +119,11 @@ namespace Adilet.EditorTools
 
             SetObject(player, "animator", animator);
             SetObject(player, "muzzle", muzzle);
+
+            // Тень под крупной героиней — тоже крупнее
+            var blob = player.transform.Find("BlobShadow");
+            if (blob != null)
+                blob.localScale = new Vector3(1.8f, 1.8f, 1f);
             return true;
         }
 

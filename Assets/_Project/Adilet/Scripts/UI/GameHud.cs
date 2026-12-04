@@ -11,6 +11,7 @@ namespace Adilet
     ///   GameHud.ShowTitle("БАШНЯ", "Этаж I", секунды) — большой заголовок по центру
     ///   GameHud.StartDialogue("Хранитель", строки, onEnd) — диалог с печатью текста
     ///   GameHud.SetLetterbox(true) — киношные чёрные полосы
+    /// Весь интерфейс рисуется «под эффекты» (UiStylize): здесь же его настройки, галочка Stylize Ui — выключить.
     /// Позже можно заменить на UI Toolkit, не трогая вызовы.
     /// </summary>
     public class GameHud : MonoBehaviour
@@ -18,6 +19,21 @@ namespace Adilet
         [SerializeField] private float charactersPerSecond = 45f;
         [SerializeField] private Color panelColor = new(0.04f, 0.04f, 0.07f, 0.82f);
         [SerializeField] private Color accentColor = new(0.85f, 0.9f, 1f, 1f);
+
+        [Header("Интерфейс под эффекты (UiStylize)")]
+        [Tooltip("Пиксели, дизеринг PS1, строки ЭЛТ, RGB-сдвиг и вспышки мира на всём интерфейсе. Сними — чёткий интерфейс.")]
+        [SerializeField] private bool stylizeUi = true;
+        [SerializeField] private Shader uiStylizeShader;
+        [Tooltip("Пикселизация самого интерфейса: 1080 — нет (текст читается), 540 — пиксель 2×2 на 1080p (текст хуже).")]
+        [SerializeField] private int uiPixelHeight = 1080;
+        [Tooltip("Размер узора дизеринга и строк ЭЛТ: 540 — клетка 2×2 на 1080p.")]
+        [SerializeField] private int uiPatternHeight = 540;
+        [SerializeField, Range(0f, 1f)] private float uiScanlineStrength = 0.1f;
+        [Tooltip("Постоянный RGB-сдвиг в пикселях (на 1080p).")]
+        [SerializeField, Range(0f, 4f)] private float uiSplit = 1f;
+        [SerializeField, Range(0f, 0.2f)] private float uiFlicker = 0.04f;
+        [Tooltip("Случайные короткие помехи раз в несколько секунд (0 — без них).")]
+        [SerializeField, Range(0f, 1f)] private float uiAmbientGlitch = 0.3f;
 
         private static GameHud _instance;
 
@@ -107,6 +123,7 @@ namespace Adilet
         private void Awake()
         {
             _instance = this;
+            ApplyUiStylize();
             _advance = TestInput.CreateButton("DialogueNext", "<Keyboard>/e", "<Keyboard>/space",
                 "<Keyboard>/enter", "<Mouse>/leftButton", "<Gamepad>/buttonSouth");
         }
@@ -121,9 +138,23 @@ namespace Adilet
             _advance?.Dispose();
         }
 
+        private void ApplyUiStylize()
+        {
+            UiStylize.Enabled = stylizeUi;
+            if (uiStylizeShader != null)
+                UiStylize.ShaderAsset = uiStylizeShader;
+            UiStylize.TargetHeight = uiPixelHeight;
+            UiStylize.PatternHeight = uiPatternHeight;
+            UiStylize.Scanlines = uiScanlineStrength;
+            UiStylize.BaseSplit = uiSplit;
+            UiStylize.Flicker = uiFlicker;
+            UiStylize.AmbientGlitch = uiAmbientGlitch;
+        }
+
         private void Update()
         {
             float dt = Time.unscaledDeltaTime;
+            ApplyUiStylize(); // чтобы правки в инспекторе применялись сразу
 
             if (_hintTimer > 0f)
                 _hintTimer -= dt;
@@ -170,14 +201,37 @@ namespace Adilet
 
         private void OnGUI()
         {
+            bool anything = _letterbox > 0.001f || (_titleTimer > 0f && !string.IsNullOrEmpty(_title)) ||
+                            _hintAlpha > 0.001f || Time.frameCount - _promptFrame <= 1 || _lines != null;
+            if (!anything)
+                return;
+
             float scale = Mathf.Max(0.5f, Screen.height / 1080f);
             EnsureStyles(scale);
 
-            DrawLetterbox();
-            DrawTitle(scale);
-            DrawHint(scale);
-            DrawPrompt(scale);
-            DrawDialogue(scale);
+            bool fx = UiStylize.Begin();
+            try
+            {
+                DrawLetterbox();
+                DrawTitle(scale);
+                DrawHint(scale);
+                DrawPrompt(scale);
+                DrawDialogue(scale);
+            }
+            finally
+            {
+                if (fx)
+                    UiStylize.End(TitleGlitch());
+            }
+        }
+
+        /// <summary>Помехи, когда появляется заголовок.</summary>
+        private float TitleGlitch()
+        {
+            if (_titleTimer <= 0f || string.IsNullOrEmpty(_title))
+                return 0f;
+            float elapsed = _titleDuration - _titleTimer;
+            return elapsed < 0.5f ? (1f - elapsed / 0.5f) * 0.7f : 0f;
         }
 
         private void DrawLetterbox()
