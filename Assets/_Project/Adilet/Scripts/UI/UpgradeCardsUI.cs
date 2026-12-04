@@ -15,7 +15,8 @@ namespace Adilet
     {
         [SerializeField] private float inputDelay = 0.9f;
         [SerializeField] private float dealInterval = 0.14f;
-        [SerializeField] private bool showGiftsPanel = true;
+        [Tooltip("Старая панель слева внизу (ОЗ и список даров). Теперь это показывает GameplayHud — выключено.")]
+        [SerializeField] private bool showLegacyGiftsPanel = false;
 
         private static UpgradeCardsUI _instance;
 
@@ -218,7 +219,7 @@ namespace Adilet
         {
             GUI.depth = -10; // поверх GameHud
             bool cards = _options != null;
-            bool gifts = !cards && showGiftsPanel && RunUpgrades.Taken.Count > 0;
+            bool gifts = !cards && showLegacyGiftsPanel && RunUpgrades.Taken.Count > 0;
             if (!cards && !gifts)
                 return;
 
@@ -357,16 +358,25 @@ namespace Adilet
             _rarityStyle.normal.textColor = rarity;
             GUI.Label(new Rect(inner.x, inner.y, inner.width, 28f * scale), Spaced(upgrade.RarityName, 0.5f), _rarityStyle);
 
-            // Эмблема: пиксельный ромб с крупным значением
-            float size = 150f * scale;
-            var emblem = new Rect(inner.center.x - size * 0.5f, inner.y + 40f * scale, size, size);
+            // Эмблема: пиксельный ромб цвета редкости, в нём — пиксельная иконка улучшения (с тенью);
+            // под ромбом — крупное значение
+            float size = 132f * scale;
+            var emblem = new Rect(inner.center.x - size * 0.5f, inner.y + 36f * scale, size, size);
             GUI.color = new Color(rarity.r, rarity.g, rarity.b, 0.95f * alpha);
             GUI.DrawTexture(emblem, _diamond);
+            var icon = UpgradeIcons.For(upgrade.stat);
+            float iconSize = 66f * scale * (1f + 0.08f * hover);
+            var iconRect = new Rect(emblem.center.x - iconSize * 0.5f, emblem.center.y - iconSize * 0.5f, iconSize, iconSize);
+            GUI.color = new Color(0f, 0f, 0f, 0.55f * alpha);
+            GUI.DrawTexture(Offset(iconRect, 4f * scale), icon);
             GUI.color = new Color(1f, 1f, 1f, alpha);
-            GUI.Label(Offset(emblem, 3f * scale), upgrade.valueLabel, Shadow(_valueStyle));
-            GUI.Label(emblem, upgrade.valueLabel, _valueStyle);
+            GUI.DrawTexture(iconRect, icon);
 
-            var titleRect = new Rect(inner.x, emblem.yMax + 14f * scale, inner.width, 70f * scale);
+            var valueRect = new Rect(inner.x, emblem.yMax - 2f * scale, inner.width, 44f * scale);
+            GUI.Label(Offset(valueRect, 3f * scale), upgrade.valueLabel, Shadow(_valueStyle));
+            GUI.Label(valueRect, upgrade.valueLabel, _valueStyle);
+
+            var titleRect = new Rect(inner.x, valueRect.yMax + 2f * scale, inner.width, 64f * scale);
             GUI.Label(titleRect, upgrade.title, _titleStyle);
             var descRect = new Rect(inner.x, titleRect.yMax, inner.width, inner.yMax - titleRect.yMax - 34f * scale);
             GUI.Label(descRect, upgrade.description, _descStyle);

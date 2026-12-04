@@ -50,6 +50,7 @@ namespace Adilet
             {
                 _waitingRestart = false;
                 RunUpgrades.Clear();
+                SoulBank.Clear();
                 Time.timeScale = 1f;
                 LoadScene(gameObject.scene.path, gameObject.scene.name);
                 return;

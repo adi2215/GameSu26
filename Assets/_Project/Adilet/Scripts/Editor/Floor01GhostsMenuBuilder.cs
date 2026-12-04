@@ -85,6 +85,13 @@ namespace Adilet.EditorTools
             return ghost;
         }
 
+        /// <summary>Призрака можно собрать: подлетит, вселится, +1 душа в копилку (SoulPickup).</summary>
+        private static Ghost Collectible(Ghost ghost)
+        {
+            ghost.gameObject.AddComponent<SoulPickup>();
+            return ghost;
+        }
+
         /// <summary>Расставить призраков по этажу. Возвращает выключенный образец для лифта.</summary>
         private static Ghost BuildGhosts(Materials m, Vector3 bossHallCenter, float topHeight)
         {
@@ -93,21 +100,25 @@ namespace Adilet.EditorTools
             var low = new Vector2(1.4f, 3.2f);
             int n = 0;
 
-            // Снаружи: у Хранителя и вдоль дороги
-            CreateGhost(root, "Ghost_Plaza_A", new Vector3(9f, 0f, -70f), 3f, low, g, n++);
-            CreateGhost(root, "Ghost_Plaza_B", new Vector3(-4f, 0f, -80f), 4f, low, g, n++);
-            CreateGhost(root, "Ghost_Plaza_C", new Vector3(14f, 0f, -82f), 3f, low, g, n++);
-            CreateGhost(root, "Ghost_Road_A", new Vector3(-5f, 0f, -112f), 4f, low, g, n++);
-            CreateGhost(root, "Ghost_Road_B", new Vector3(6f, 0f, -100f), 4f, low, g, n++);
+            // Снаружи: у Хранителя и вдоль дороги (души можно собрать — SoulPickup)
+            Collectible(CreateGhost(root, "Ghost_Plaza_A", new Vector3(9f, 0f, -70f), 3f, low, g, n++));
+            Collectible(CreateGhost(root, "Ghost_Plaza_B", new Vector3(-4f, 0f, -80f), 4f, low, g, n++));
+            Collectible(CreateGhost(root, "Ghost_Plaza_C", new Vector3(14f, 0f, -82f), 3f, low, g, n++));
+            Collectible(CreateGhost(root, "Ghost_Road_A", new Vector3(-5f, 0f, -112f), 4f, low, g, n++));
+            Collectible(CreateGhost(root, "Ghost_Road_B", new Vector3(6f, 0f, -100f), 4f, low, g, n++));
 
-            // Внутри: зал обучения, комната кристаллов, мост
-            CreateGhost(root, "Ghost_Hall_A", new Vector3(-6f, 0f, -50f), 4f, low, g, n++);
-            CreateGhost(root, "Ghost_Hall_B", new Vector3(7f, 0f, -40f), 4f, low, g, n++);
-            CreateGhost(root, "Ghost_Hall_C", new Vector3(0f, 0f, -35f), 3f, low, g, n++);
-            CreateGhost(root, "Ghost_Melee_A", new Vector3(-8f, 0f, -25f), 3f, low, g, n++);
-            CreateGhost(root, "Ghost_Melee_B", new Vector3(8f, 0f, -14f), 3f, low, g, n++);
-            CreateGhost(root, "Ghost_Bridge_A", new Vector3(-7f, 0f, 0f), 3f, new Vector2(0.5f, 3f), g, n++);
-            CreateGhost(root, "Ghost_Bridge_B", new Vector3(7f, 0f, 5f), 3f, new Vector2(0.5f, 3f), g, n++);
+            // Проводник у начала моста: после первой реплики героини покажет управление (WASD, E) и доведёт до Хранителя
+            var guide = CreateGhost(root, "Ghost_Guide", new Vector3(3.5f, 0f, -126f), 1.5f, low, g, 0);
+            guide.gameObject.AddComponent<GhostGuide>();
+
+            // Внутри: зал обучения, комната кристаллов, мост (тоже собираются)
+            Collectible(CreateGhost(root, "Ghost_Hall_A", new Vector3(-6f, 0f, -50f), 4f, low, g, n++));
+            Collectible(CreateGhost(root, "Ghost_Hall_B", new Vector3(7f, 0f, -40f), 4f, low, g, n++));
+            Collectible(CreateGhost(root, "Ghost_Hall_C", new Vector3(0f, 0f, -35f), 3f, low, g, n++));
+            Collectible(CreateGhost(root, "Ghost_Melee_A", new Vector3(-8f, 0f, -25f), 3f, low, g, n++));
+            Collectible(CreateGhost(root, "Ghost_Melee_B", new Vector3(8f, 0f, -14f), 3f, low, g, n++));
+            Collectible(CreateGhost(root, "Ghost_Bridge_A", new Vector3(-7f, 0f, 0f), 3f, new Vector2(0.5f, 3f), g, n++));
+            Collectible(CreateGhost(root, "Ghost_Bridge_B", new Vector3(7f, 0f, 5f), 3f, new Vector2(0.5f, 3f), g, n++));
 
             // Зал Стража: души, которых он держит, — высоко у стен и не подлетают (освободятся после победы)
             for (int i = 0; i < 4; i++)
@@ -118,8 +129,8 @@ namespace Adilet.EditorTools
             }
 
             // Наверху у Врат второго этажа
-            CreateGhost(root, "Ghost_Top_A", new Vector3(-3f, topHeight, 56f), 2f, new Vector2(1.5f, 3.5f), g, n++);
-            CreateGhost(root, "Ghost_Top_B", new Vector3(3f, topHeight, 58f), 2f, new Vector2(1.5f, 3.5f), g, n++);
+            Collectible(CreateGhost(root, "Ghost_Top_A", new Vector3(-3f, topHeight, 56f), 2f, new Vector2(1.5f, 3.5f), g, n++));
+            Collectible(CreateGhost(root, "Ghost_Top_B", new Vector3(3f, topHeight, 58f), 2f, new Vector2(1.5f, 3.5f), g, n++));
 
             // Образец для лифта (выключен)
             var template = CreateGhost(root, "Ghost_LiftTemplate", new Vector3(0f, -50f, 66f), 2f, low, g, 0, 0f, 0.75f);
