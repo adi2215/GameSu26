@@ -13,6 +13,9 @@ namespace Adilet
         /// <summary>Сколько душ сейчас.</summary>
         public static int Souls { get; private set; }
 
+        /// <summary>Сколько душ собрано за забег всего (с потраченными) — для итогов в конце игры.</summary>
+        public static int TotalCollected { get; private set; }
+
         /// <summary>Сколько даров уже взято за души.</summary>
         public static int GiftsBought { get; private set; }
 
@@ -33,6 +36,7 @@ namespace Adilet
             if (amount <= 0)
                 return;
             Souls += amount;
+            TotalCollected += amount;
             LastGainTime = Time.unscaledTime;
             Changed?.Invoke(Souls);
         }
@@ -51,6 +55,7 @@ namespace Adilet
         public static void Clear()
         {
             Souls = 0;
+            TotalCollected = 0;
             GiftsBought = 0;
             Changed?.Invoke(Souls);
         }
