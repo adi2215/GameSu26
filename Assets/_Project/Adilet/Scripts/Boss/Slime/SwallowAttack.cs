@@ -5,7 +5,7 @@ namespace Adilet
     /// <summary>
     /// Прыжок-проглатывание: если игрок под слизнем в момент приземления — его проглатывают,
     /// держат внутри (урон каждые 0.7 с), потом выплёвывают так, что он отлетает.
-    /// Рывком в момент приземления можно увернуться, а внутри — вырываться быстрее.
+    /// Рывком в момент приземления можно увернуться (если рывок вынес из-под тела), а внутри — вырываться быстрее.
     /// Урон самой атаки ставь 0: всё делает SlimeController.
     /// </summary>
     [CreateAssetMenu(menuName = "Adilet/Boss Attacks/Swallow", fileName = "Swallow")]
@@ -18,13 +18,9 @@ namespace Adilet
         public float spitForce = 16f;
         public float spitUp = 9f;
 
-        public override void OnActiveStart(BossBrain boss)
+        protected override void CaptureOnLanding(SlimeController slime)
         {
-            base.OnActiveStart(boss);
-
-            var slime = boss.GetComponent<SlimeController>();
-            if (slime != null)
-                slime.TryCapture(captureRadius, holdTime, tickDamage, spitForce, spitUp);
+            slime.CaptureOnLanding(captureRadius, holdTime, tickDamage, spitForce, spitUp);
         }
     }
 }

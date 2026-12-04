@@ -34,13 +34,14 @@ namespace Adilet
         private Health _health;
         private float _shown, _trail, _trailDelay, _last = -1f, _hurt, _heal;
         private float _bossShown, _bossTrail, _bossTrailDelay, _bossLast = -1f, _bossAppear, _bossHit;
-        private float _alpha, _soulFlash;
+        private float _alpha, _soulFlash, _giftFlash;
+        private bool _giftReady;
         private IBossBar _bar;
         private float _nextBossSearch;
         private int _lastSouls = -1;
 
         private Texture2D _fade;
-        private GUIStyle _nameStyle, _numberStyle, _soulStyle, _keyStyle, _bossStyle, _bossNumberStyle;
+        private GUIStyle _nameStyle, _numberStyle, _soulStyle, _keyStyle, _giftStyle, _bossStyle, _bossNumberStyle;
         private float _styleScale = -1f;
 
         private void Awake()
@@ -107,6 +108,13 @@ namespace Adilet
                 _lastSouls = SoulBank.Souls;
             }
             _soulFlash = Mathf.MoveTowards(_soulFlash, 0f, dt * 1.8f);
+
+            // Дар стал доступен — короткая вспышка у [TAB]
+            bool giftReady = SoulBank.CanBuy && SoulGifts.Exists;
+            if (giftReady && !_giftReady)
+                _giftFlash = 1f;
+            _giftReady = giftReady;
+            _giftFlash = Mathf.MoveTowards(_giftFlash, 0f, dt * 0.9f);
 
             // --- Босс (Слизень, ангел — любой IBossBar)
             if (!Exists(_bar) && boss != null)
@@ -281,15 +289,36 @@ namespace Adilet
 
             if (SoulBank.CanBuy && SoulGifts.Exists)
             {
-                float pulse = 0.7f + 0.3f * Mathf.Sin(now * 5f);
-                float keyX = pipX + cost * 18f * s + 10f * s;
-                var key = new Rect(keyX, soulY + 2f * s, 50f * s, 24f * s);
-                Fill(key, new Color(0.92f, 0.95f, 1f, 1f), a);
-                Frame(key, Mathf.Max(1f, 2f * s), accent, a);
-                _keyStyle.normal.textColor = new Color(0.05f, 0.06f, 0.1f, a);
-                GUI.Label(key, "TAB", _keyStyle);
-                _soulStyle.normal.textColor = new Color(accent.r, accent.g, accent.b, pulse * a);
-                GUI.Label(new Rect(key.xMax + 8f * s, soulY, 160f * s, 28f * s), "ДАР ДУШ", _soulStyle);
+                // В стиле HUD: тёмная клавиша с тонкой светлой рамкой и «скобками» по углам (как у полосы ОЗ при ударе),
+                // надпись — наклонная, белая с тёмной обводкой (как имя босса), под ней светлая черта-переливание
+                float pulse = 0.5f + 0.5f * Mathf.Sin(now * 4f);
+                float flashGrow = _giftFlash * _giftFlash;
+                float keyW = 58f * s, keyH = 26f * s;
+                float keyX = pipX + cost * 18f * s + 12f * s;
+                var key = new Rect(keyX, soulY + 14f * s - keyH * 0.5f, keyW, keyH);
+
+                Fill(key, new Color(panel.r, panel.g, panel.b, 0.9f), a);
+                Fill(new Rect(key.x, key.y, key.width, Mathf.Max(1f, 2f * s)), new Color(accent.r, accent.g, accent.b, 0.35f), a);
+                Frame(key, Mathf.Max(1f, 2f * s), Color.Lerp(accent, Color.white, pulse), a);
+                float spread = (2f + 3f * pulse + 14f * flashGrow) * s;
+                var bracket = new Rect(key.x - spread, key.y - spread, key.width + spread * 2f, key.height + spread * 2f);
+                Corners(bracket, 8f * s, Mathf.Max(2f, 2.5f * s), accent, a * (0.55f + 0.45f * pulse) * (1f - 0.5f * flashGrow));
+                if (_giftFlash > 0.01f)
+                    Frame(bracket, Mathf.Max(1f, 2f * s), Color.white, a * _giftFlash);
+                Outlined(key, Spaced("TAB"), _keyStyle, Color.white, new Color(0.02f, 0.02f, 0.05f), 1.5f * s, a);
+
+                var label = new Rect(key.xMax + 12f * s, soulY - 1f * s, 200f * s, 30f * s);
+                Outlined(label, "ДАР ДУШ", _giftStyle, Color.Lerp(accent, Color.white, 0.5f + 0.5f * pulse + _giftFlash),
+                    new Color(0.02f, 0.02f, 0.05f), 2f * s, a);
+                // Светлая черта под надписью: «переливается» слева направо
+                float lineWidth = 118f * s;
+                float sweep = Mathf.Repeat(now * 0.7f, 1.4f);
+                Tint(new Color(accent.r, accent.g, accent.b, 0.35f + 0.3f * pulse), a);
+                GUI.DrawTexture(new Rect(label.x, label.yMax - 2f * s, lineWidth, Mathf.Max(1f, 2f * s)), _fade, ScaleMode.StretchToFill);
+                if (sweep < 1f)
+                    Fill(new Rect(label.x + lineWidth * sweep, label.yMax - 3f * s, 16f * s, Mathf.Max(2f, 3f * s)), Color.white,
+                        a * Mathf.Sin(sweep * Mathf.PI));
+                Tint(Color.white, a);
             }
 
             // --- Иконки взятых улучшений
@@ -444,7 +473,8 @@ namespace Adilet
             _nameStyle = Make(18, FontStyle.Bold, TextAnchor.MiddleLeft);
             _numberStyle = Make(16, FontStyle.Bold, TextAnchor.MiddleRight);
             _soulStyle = Make(20, FontStyle.Bold, TextAnchor.MiddleLeft);
-            _keyStyle = Make(14, FontStyle.Bold, TextAnchor.MiddleCenter);
+            _keyStyle = Make(15, FontStyle.Bold, TextAnchor.MiddleCenter);
+            _giftStyle = Make(22, FontStyle.BoldAndItalic, TextAnchor.MiddleLeft);
             _bossStyle = Make(30, FontStyle.BoldAndItalic, TextAnchor.LowerLeft);
             _bossNumberStyle = Make(16, FontStyle.Bold, TextAnchor.LowerRight);
         }

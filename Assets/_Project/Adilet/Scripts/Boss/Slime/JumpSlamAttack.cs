@@ -18,6 +18,16 @@ namespace Adilet
         public float jumpHeight = 9f;
         public float maxJumpDistance = 18f;
 
+        [Header("Приземлился на игрока — проглатывает (слизень)")]
+        [Tooltip("Игрок под телом в момент приземления (или прижат телом сразу после) — слизень сразу его проглатывает.")]
+        public bool swallowOnLanding = true;
+        [Tooltip("Радиус проглатывания; не меньше самого тела слизня.")]
+        public float landingCaptureRadius = 3.2f;
+        public float landingHoldTime = 2f;
+        public float landingTickDamage = 5f;
+        public float landingSpitForce = 16f;
+        public float landingSpitUp = 9f;
+
         public override void OnTelegraphStart(BossBrain boss)
         {
             boss.AttackOrigin = boss.transform.position;
@@ -57,7 +67,17 @@ namespace Adilet
 
             var slime = boss.GetComponent<SlimeController>();
             if (slime != null)
+            {
                 slime.OnLanded(1.2f);
+                CaptureOnLanding(slime);
+            }
+        }
+
+        /// <summary>Проглотить игрока, если слизень приземлился на него (в SwallowAttack — со своими настройками).</summary>
+        protected virtual void CaptureOnLanding(SlimeController slime)
+        {
+            if (swallowOnLanding)
+                slime.CaptureOnLanding(landingCaptureRadius, landingHoldTime, landingTickDamage, landingSpitForce, landingSpitUp);
         }
 
         public override void OnEnd(BossBrain boss)
