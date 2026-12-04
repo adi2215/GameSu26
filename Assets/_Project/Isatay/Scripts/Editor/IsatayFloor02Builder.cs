@@ -106,6 +106,13 @@ namespace Isatay.EditorTools
             fx.AddComponent<ScreenFx>();
             new GameObject("UpgradeCardsUI").AddComponent<UpgradeCardsUI>(); // панель ОЗ и взятых даров
 
+            // Игровой HUD Адилета (ОЗ, души, дары, полоса босса) — экземпляр префаба, см. BuildGameplayHudPrefab
+            PrefabUtility.InstantiatePrefab(BuildGameplayHudPrefab());
+
+            // Дар душ: собранные души → по Tab выбор из трёх карточек (набор даров Адилета)
+            var soulGifts = new GameObject("SoulGifts").AddComponent<SoulGifts>();
+            SetObjectArray(soulGifts, "upgradePool", LoadAdiletUpgrades());
+
             var respawn = new GameObject("FallRespawn").AddComponent<FallRespawn>();
             SetObject(respawn, "player", player);
             SetObject(respawn, "defaultCheckpoint", spawn);
@@ -131,6 +138,7 @@ namespace Isatay.EditorTools
             SetObject(arrival, "portalLight", portalLight);
 
             SetupPostProcessing();
+            MarkCarryRoots(scene); // героиня, камера, HUD, свет — едут лифтом на этаж 3
 
             EditorSceneManager.SaveScene(scene, Floor02Link.ScenePath);
             Selection.activeGameObject = arrival.gameObject;
@@ -442,22 +450,22 @@ namespace Isatay.EditorTools
         // Частицы (значения — как на этаже 1)
         // =====================================================================
 
-        private static void BuildParticles(Mats m)
+        private static void BuildParticles(Mats m, float baseY = FloorY)
         {
             var root = new GameObject("Atmosphere").transform;
-            var specks = CreateParticles("Dust_Specks", root, new Vector3(0f, FloorY - 5f, 25f), m.Speck, true);
+            var specks = CreateParticles("Dust_Specks", root, new Vector3(0f, baseY - 5f, 25f), m.Speck, true);
             ConfigureAmbient(specks, new Vector3(100f, 50f, 100f), 80f, new Vector2(12f, 20f), new Vector2(0.05f, 0.3f),
                 new Vector2(0.04f, 0.2f), new Color(0.6f, 0.6f, 0.65f), new Color(0.3f, 0.3f, 0.35f), 0f, 2000, 0.5f);
 
-            var motes = CreateParticles("Glow_Motes", root, new Vector3(0f, FloorY + 2f, 25f), m.GlowParticle, true);
+            var motes = CreateParticles("Glow_Motes", root, new Vector3(0f, baseY + 2f, 25f), m.GlowParticle, true);
             ConfigureAmbient(motes, new Vector3(50f, 10f, 60f), 25f, new Vector2(8f, 14f), new Vector2(0.1f, 0.4f),
                 new Vector2(0.04f, 0.1f), new Color(0.7f, 0.85f, 1f), Color.white, -0.03f, 400, 0.6f);
 
-            var abyss = CreateParticles("Smoke_Abyss", root, new Vector3(0f, FloorY - 30f, 0f), m.Smoke, false);
+            var abyss = CreateParticles("Smoke_Abyss", root, new Vector3(0f, baseY - 30f, 0f), m.Smoke, false);
             ConfigureSmoke(abyss, new Vector3(100f, 12f, 100f), 5f, new Vector2(25f, 40f), new Vector2(25f, 45f),
                 new Color(1f, 1f, 1f, 0.25f), new Color(0.95f, 0.96f, 1f, 0.4f), 220);
 
-            var low = CreateParticles("Smoke_Low", root, new Vector3(0f, FloorY - 10f, 0f), m.Smoke, false);
+            var low = CreateParticles("Smoke_Low", root, new Vector3(0f, baseY - 10f, 0f), m.Smoke, false);
             ConfigureSmoke(low, new Vector3(95f, 6f, 95f), 4f, new Vector2(20f, 30f), new Vector2(14f, 24f),
                 new Color(1f, 1f, 1f, 0.18f), new Color(0.95f, 0.96f, 1f, 0.28f), 160);
         }
@@ -647,7 +655,7 @@ namespace Isatay.EditorTools
         // Игрок и камера — тот же TestPlayer, что на этаже 1
         // =====================================================================
 
-        private static TestPlayer BuildPlayer(Vector3 position, Quaternion rotation, Mats m, out TopDownCamera topDown)
+        private static TestPlayer BuildPlayer(Vector3 position, Quaternion rotation, Mats m, out TopDownCamera topDown, float yaw = 180f)
         {
             var root = new GameObject("TestPlayer");
             root.transform.SetPositionAndRotation(position, rotation);
@@ -711,7 +719,7 @@ namespace Isatay.EditorTools
             // Камера: как после лифта на этаже 1 — смотрит на юг (поворот 180°)
             var camera = Camera.main;
             topDown = camera.gameObject.AddComponent<TopDownCamera>();
-            const float pitch = 40f, yaw = 180f, distance = 18f;
+            const float pitch = 40f, distance = 18f;
             SetObject(topDown, "target", root.transform);
             SetFloat(topDown, "yaw", yaw);
             SetFloat(topDown, "pitch", pitch);
@@ -732,9 +740,7 @@ namespace Isatay.EditorTools
             var laser = player.gameObject.AddComponent<VelaSuperLaser>();
             SetObject(laser, "glowMaterial", m.FxGlow);
             SetObject(laser, "overlayMaterial", m.FxOverlay);
-            // Ульта копится душами призраков, а не таймером: полоску рисует SoulCharge, лазер включает он же
-            SetBool(laser, "showMeter", false);
-            player.gameObject.AddComponent<SoulCharge>();
+            // Ульта — как на этаже 1: по Q, с перезарядкой (полоску рисует сам лазер)
 
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(VelaPrefabPath);
             if (prefab == null)
@@ -778,6 +784,40 @@ namespace Isatay.EditorTools
                 blob.localScale = new Vector3(1.8f, 1.8f, 1f);
         }
 
+        private const string GameplayHudPrefabPath = Root + "/Prefabs/UI/GameplayHud_Floor02.prefab";
+        private const string AdiletUpgradesFolder = AdiletRoot + "/Data/Upgrades";
+
+        /// <summary>
+        /// Префаб HUD этажа 2: только компонент Adilet.GameplayHud и имя босса. Пересобирается при каждой сборке
+        /// этажа из свежего компонента — поэтому код и значения по умолчанию у Адилета подтягиваются сами.
+        /// Игрок и босс не заданы — HUD находит их сам (героиню и босса в бою).
+        /// </summary>
+        private static GameObject BuildGameplayHudPrefab()
+        {
+            EnsureFolder(Root + "/Prefabs/UI");
+            var go = new GameObject("GameplayHud");
+            var hud = go.AddComponent<GameplayHud>();
+            SetString(hud, "bossName", "ИНКУБАТОР");
+            var prefab = PrefabUtility.SaveAsPrefabAsset(go, GameplayHudPrefabPath);
+            Object.DestroyImmediate(go);
+            return prefab;
+        }
+
+        /// <summary>Дары Адилета (Data/Upgrades) — только чтение.</summary>
+        private static Object[] LoadAdiletUpgrades()
+        {
+            var list = new System.Collections.Generic.List<Object>();
+            foreach (string guid in AssetDatabase.FindAssets("t:PlayerUpgrade", new[] { AdiletUpgradesFolder }))
+            {
+                var up = AssetDatabase.LoadAssetAtPath<PlayerUpgrade>(AssetDatabase.GUIDToAssetPath(guid));
+                if (up != null)
+                    list.Add(up);
+            }
+            if (list.Count == 0)
+                Debug.LogWarning("[Isatay] Нет даров в " + AdiletUpgradesFolder + " — собери этаж 1 (Адилет), чтобы они появились.");
+            return list.ToArray();
+        }
+
         /// <summary>Кадры портрета героини (Адилет, Art/Sprites/Vela_Idle_*) — только чтение.</summary>
         private static Object[] LoadPortraitFrames()
         {
@@ -807,19 +847,15 @@ namespace Isatay.EditorTools
         private static void BuildGhosts(Mats m)
         {
             var root = new GameObject("Ghosts").transform;
-            // Души стоят кучками. Каждая — точка-спавнер с неактивным шаблоном призрака (Ghost Адилета + GhostSoul).
-            // Подошла героиня — души из кучки вереницей тянутся к ней и вселяются, каждая даёт 10 % ульты;
-            // через 30 с на месте вселившейся появляется новая.
+            // Души стоят кучками — как на этаже 1 (Adilet.SoulPickup): подошла героиня — души тянутся к ней,
+            // вселяются и копятся в SoulBank; за 4 души — дар по Tab (SoulGifts). Не возрождаются.
             var tints = new[] { new Color(1f, 1f, 1f, 0.93f), new Color(0.98f, 0.98f, 1f, 0.93f), new Color(1f, 0.99f, 0.97f, 0.93f) };
             int index = 0;
             void Spawn(string name, Vector3 anchor)
             {
-                var point = new GameObject(name);
-                point.transform.SetParent(root, false);
-                point.transform.position = anchor;
-                var go = new GameObject(name + " (Template)");
-                go.transform.SetParent(point.transform, false);
-                go.SetActive(false);
+                var go = new GameObject(name);
+                go.transform.SetParent(root, false);
+                go.transform.position = anchor;
                 var ghost = go.AddComponent<Ghost>();
                 SetObject(ghost, "bodyMaterial", m.Ghost);
                 SetObject(ghost, "scrapMaterial", null);
@@ -828,11 +864,8 @@ namespace Isatay.EditorTools
                 SetColor(ghost, "tint", tints[index++ % tints.Length]);
                 SetFloat(ghost, "wanderRadius", 0.45f);              // держатся кучкой
                 SetVector2(ghost, "heightRange", new Vector2(1.4f, 2.9f));
-                SetFloat(ghost, "curiosityRadius", 0f);              // не разлетаются навстречу — их тянет магнит GhostSoul
-                go.AddComponent<GhostSoul>();
-                var spawner = point.AddComponent<GhostSoulSpawner>();
-                SetObject(spawner, "template", go);
-                SetFloat(spawner, "respawnDelay", 30f);
+                SetFloat(ghost, "curiosityRadius", 0f);              // не разлетаются навстречу — их тянет магнит SoulPickup
+                go.AddComponent<SoulPickup>();
             }
 
             void Cluster(string name, Vector3 center, int count)
@@ -884,12 +917,12 @@ namespace Isatay.EditorTools
         // Пост-обработка: копии профилей этажа 1 (Адилет пересоздаёт свои ассеты при сборке)
         // =====================================================================
 
-        private static void SetupPostProcessing()
+        private static void SetupPostProcessing(string volumeName = "Global Volume (Floor 02)")
         {
             var profile = CopyProfile(AdiletFloorProfile, ProfilePath);
             var hit = CopyProfile(AdiletHitProfile, HitProfilePath);
 
-            var global = new GameObject("Global Volume (Floor 02)").AddComponent<Volume>();
+            var global = new GameObject(volumeName).AddComponent<Volume>();
             global.isGlobal = true;
             global.priority = 0f;
             global.sharedProfile = profile;

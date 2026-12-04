@@ -112,7 +112,7 @@ namespace Isatay
 
         /// <summary>
         /// Душа ослабла и не улетает: выпадает из брюшка на пол (home) и остаётся там призраком,
-        /// которого героиня может забрать (GhostSoul — сила ульты).
+        /// которого героиня может забрать (Adilet.SoulPickup — +1 душа в копилку SoulBank).
         /// </summary>
         public void Drop(Vector3 home, float delay, float flightTime = 0.8f)
         {
@@ -152,8 +152,8 @@ namespace Isatay
                 yield break;
             var ghost = Instantiate(ghostTemplate, home, Quaternion.identity);
             ghost.name = "FallenSoul";
-            if (ghost.GetComponent<GhostSoul>() == null)
-                ghost.AddComponent<GhostSoul>();
+            if (ghost.GetComponent<SoulPickup>() == null)
+                ghost.AddComponent<SoulPickup>();
             ghost.SetActive(true);
         }
 

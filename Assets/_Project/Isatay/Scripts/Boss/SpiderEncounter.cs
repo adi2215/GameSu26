@@ -29,6 +29,8 @@ namespace Isatay
         [SerializeField] private float descendHeight = 32f;
         [SerializeField] private float descendTime = 3.2f;
         [SerializeField] private float hangHeight = 3f;
+        [Tooltip("Представление босса с разных ракурсов, как у Слизня на этаже 1 (Persona). Выключи — короткий заголовок.")]
+        [SerializeField] private bool showcase = true;
 
         [Header("Победа")]
         [SerializeField] private string victoryTitle = "ДУШИ СВОБОДНЫ";
@@ -179,14 +181,22 @@ namespace Isatay
                 player.Launch(away.normalized * 9f + Vector3.up * 5f, 0.3f);
 
             focus.position = land;
-            yield return new WaitForSeconds(0.6f);
-            if (spider != null)
-                spider.Roar(2.2f);
-            GameHud.ShowTitle(bossTitle, bossSubtitle, 3.5f);
-
-            yield return new WaitForSeconds(2.4f);
-            TopDownCamera.ClearShot(1.5f, shot);
-            Destroy(focus.gameObject);
+            if (showcase)
+            {
+                yield return new WaitForSeconds(0.5f);
+                Destroy(focus.gameObject);
+                yield return Showcase(land);
+            }
+            else
+            {
+                yield return new WaitForSeconds(0.6f);
+                if (spider != null)
+                    spider.Roar(2.2f);
+                GameHud.ShowTitle(bossTitle, bossSubtitle, 3.5f);
+                yield return new WaitForSeconds(2.4f);
+                TopDownCamera.ClearShot(1.5f, shot);
+                Destroy(focus.gameObject);
+            }
             GameHud.SetLetterbox(false);
             player.InputEnabled = true;
 
@@ -199,6 +209,77 @@ namespace Isatay
             {
                 boss.StartFight();
             }
+        }
+
+        /// <summary>
+        /// Представление в духе Persona (как Adilet.BossEncounter у Слизня): три плана со склейками под вспышку —
+        /// низко спереди (паук встаёт на дыбы и ревёт), сбоку с облётом (плашка с именем), из-за спины героини.
+        /// Паук крупнее слизня — планы дальше и выше.
+        /// </summary>
+        private IEnumerator Showcase(Vector3 land)
+        {
+            Vector3 toPlayer = player.transform.position - land;
+            toPlayer.y = 0f;
+            if (toPlayer.sqrMagnitude < 0.01f)
+                toPlayer = boss.transform.forward;
+            toPlayer.Normalize();
+            float faceYaw = Mathf.Atan2(-toPlayer.x, -toPlayer.z) * Mathf.Rad2Deg;
+
+            var bossFocus = new GameObject("Showcase_Boss").transform;
+            var middleFocus = new GameObject("Showcase_Middle").transform;
+            UpdateFocus(bossFocus, middleFocus);
+
+            // 1. Низко спереди — рёв
+            Cut();
+            TopDownCamera.CutToShot(pitch: 6f, distance: 13f, yaw: faceYaw + 22f, yawDrift: -8f, fov: 42f,
+                focus: bossFocus, focusOffset: Vector3.up * 3.6f, sharpness: 1.2f);
+            if (spider != null)
+                spider.Roar(1.8f);
+            yield return Hold(1.5f, bossFocus, middleFocus);
+
+            // 2. Сбоку, медленный облёт — плашка с именем
+            Cut();
+            TopDownCamera.CutToShot(pitch: 16f, distance: 19f, yaw: faceYaw + 100f, yawDrift: 10f, fov: 46f,
+                focus: bossFocus, focusOffset: Vector3.up * 2.8f, sharpness: 1.2f);
+            GameHud.ShowBossCard(bossTitle, bossSubtitle, 2.9f);
+            yield return Hold(1.8f, bossFocus, middleFocus);
+
+            // 3. Сверху из-за плеча героини — на паука (круто сверху: за спиной у неё закрытые врата логова)
+            Cut();
+            Vector3 between = boss.transform.position - player.transform.position;
+            between.y = 0f;
+            float overShoulder = Mathf.Clamp(between.magnitude * 0.6f + 11f, 16f, 24f);
+            TopDownCamera.CutToShot(pitch: 58f, distance: overShoulder, yaw: faceYaw - 20f, yawDrift: 4f,
+                fov: 56f, focus: middleFocus, focusOffset: Vector3.up * 1.5f, sharpness: 1.2f);
+            yield return Hold(1.4f, bossFocus, middleFocus);
+
+            // Плавно назад к героине
+            TopDownCamera.ClearShot(2.2f);
+            yield return new WaitForSecondsRealtime(0.6f);
+            Destroy(bossFocus.gameObject);
+            Destroy(middleFocus.gameObject);
+        }
+
+        private IEnumerator Hold(float seconds, Transform bossFocus, Transform middleFocus)
+        {
+            for (float time = 0f; time < seconds; time += Time.unscaledDeltaTime)
+            {
+                UpdateFocus(bossFocus, middleFocus);
+                yield return null;
+            }
+        }
+
+        private void UpdateFocus(Transform bossFocus, Transform middleFocus)
+        {
+            bossFocus.position = boss.transform.position;
+            middleFocus.position = Vector3.Lerp(player.transform.position, boss.transform.position, 0.5f);
+        }
+
+        /// <summary>Склейка: короткая вспышка со сплитом прячет смену плана.</summary>
+        private static void Cut()
+        {
+            ScreenFx.Pulse(split: 14f, chromatic: 1f, white: 0.6f, duration: 0.2f);
+            TopDownCamera.Shake(0.15f);
         }
 
         private void DrawThread(Vector3 top)

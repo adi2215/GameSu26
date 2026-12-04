@@ -369,6 +369,11 @@ namespace Isatay.EditorTools
                     return true;
             }
 
+            // Шахта лифта в центре логова: по ней круг едет на этаж 3 — выше пола ничего не висит
+            Vector3 lift = Pads[BossArenaPad].Center;
+            if (position.y > lift.y - 2f && new Vector2(position.x - lift.x, position.z - lift.z).magnitude < 8f + size)
+                return true;
+
             // Мост от Врат
             return Mathf.Abs(position.x) < BridgeHalfWidth + margin && position.z > BridgeSouthZ - margin &&
                    position.y > FloorY - 25f - size && position.y < FloorY + 12f + size;
