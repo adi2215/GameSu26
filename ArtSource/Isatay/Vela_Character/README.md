@@ -12,7 +12,7 @@ Stylized low-poly semi-chibi character in a DnD-fantasy style (concept: Tower Du
 |---|---|
 | `Blender/Vela.blend` | Scene: collections `Vela/Character`, `Rig`, `Weapon`, `Reference`, `Cameras`, `Lighting`; toon materials and outlines (Solidify) |
 | `Export/SM_Vela.fbx` | Character: armature (28 bones) plus meshes, ~9.0k triangles, A-pose |
-| `Export/A_Vela_Anims.fbx` | Animations (Humanoid, 30 fps): Idle, Walk, Run, Jump_Start, Jump_Air, Jump_Land, Shoot |
+| `Export/A_Vela_Anims.fbx` | Animations (Humanoid, 30 fps): Idle, Walk, Run, Jump_Start, Jump_Air, Jump_Land, Shoot, Aim, Attack_A, Attack_B, Dash, Hit, Death, Super_Charge, Super_Fire |
 | `Export/SM_ArcaneCannon.fbx` | Cannon: origin at `WeaponGrip`, empties `SupportHand`, `Muzzle`, `VFX_Origin`, ~2.2k triangles |
 | `Textures/` | `T_Vela_Body_BaseColor` 1024 (palette atlas plus pennant and tabard canvases), `T_Vela_Body_Emission` 1024 (crystal), `T_Vela_Face_BaseColor` 512, `T_Vela_Cannon_BaseColor` 512, `T_Vela_Cannon_Emission` 512 |
 | `Unity/Shaders/` | `ToonCharacter.shader`, `ToonFace.shader`, `ToonWeapon.shader` + shared `VelaToonCommon.hlsl` |
@@ -98,23 +98,34 @@ cannon.transform.localPosition = Vector3.zero;
 
 | Clip | Frames | Loop | Notes |
 |---|---|---|---|
-| Idle | 60 | yes | breathing, cannon on the shoulder, ponytail and scarf sway |
+| Idle | 60 | yes | breathing, weight shifts between the feet, looks around, ponytail and scarf sway |
 | Walk | 24 | yes | natural speed ≈ 0.88 m/s |
-| Run | 16 | yes | natural speed ≈ 2.66 m/s; faster than that it speeds up (up to ×1.8) |
+| Run | 16 | yes | natural speed ≈ 2.66 m/s; faster than that it speeds up; stronger lean and arm pump, the cannon bounces |
 | Jump_Start | 7 | no | crouch → push-off |
 | Jump_Air | 20 | yes | in the air |
 | Jump_Land | 12 | no | landing → returns to the Idle pose |
-| Shoot | 14 | no | cannon recoil; plays on the additive `UpperBody` layer over any movement |
+| Shoot | 14 | no | recoil: kick back and up; plays on the additive `UpperBody` layer over any movement |
+| Aim | 40 | yes | cannon on the shoulder, both hands (left hand on the top handle); `Aim` layer over running |
+| Attack_A | 12 | no | melee: the cannon swung like a club right → left, step with the left foot |
+| Attack_B | 12 | no | melee: left → right backhand, wound up with both hands, step with the right foot |
+| Dash | 10 | no | low lunge, cannon tucked, ponytail and scarf trailing |
+| Hit | 12 | no | thrown back, head snaps, arm flies up, quick recovery |
+| Death | 30 | no (holds) | hit → legs buckle → limp; the cannon drops to the side (in Unity the visual also falls on its back) |
+| Super_Charge | 20 | yes | ultimate charge: wide braced stance, cannon level at the hip in both hands, trembling, energy blows hair and scarf back |
+| Super_Fire | 12 | yes | ultimate beam: leaning into the recoil, three kicks per loop, everything blown back |
 
-The cannon is always on the right shoulder: the right hand is held by IK in Blender, then everything is baked into the bones. The left arm is free.
+The right hand holds the cannon by IK in Blender (`CTRL_Cannon` → `CTRL_HandR`); the left hand has its own IK (`CTRL_HandL` on the top handle) whose influence is keyed per clip (`_ikL` in the pose: Aim, ultimate, Attack_B wind-up). The cannon's barrel pitch is compensated for torso lean (`level_cannon`), so bracing poses keep it level. Everything is baked into the bones on export.
 
 In Unity (**Tools → Isatay → Setup Vela Character**) the following are created:
-- clips from `A_Vela_Anims.fbx` (Humanoid, avatar copied from `SM_Vela`, root motion off);
-- `Animations/AC_Vela.controller`:
-  - parameters `Speed`, `LocoScale`, `Grounded`, `Jump`, `Shoot`;
-  - a 1D blend tree Idle/Walk/Run plus the jump states;
-  - an additive `UpperBody` layer for the shot (mask `AM_Vela_UpperBody`, legs not affected);
-- `Prefabs/Vela.prefab` with the `VelaAnimator` component. It reads speed, landing and the jump (`PlayerController.Jumped` event) and fires on `Player/Attack`. For your own weapon code: `VelaAnimator.Shot` (shot event), `Muzzle` and `VfxOrigin` (points on the cannon).
+- the Humanoid avatar with an explicit fix of the mapping (`Chest` is added — auto-mapping skipped it and Unity dropped all chest rotation; the ponytail is no longer mapped as an eye);
+- clips from `A_Vela_Anims.fbx` (avatar copied from `SM_Vela`, root motion off);
+- `Animations/AC_Vela.controller` (cleared and rebuilt in place, its GUID and references stay):
+  - parameters `Speed`, `LocoScale`, `Grounded`, `Jump`, `Shoot`, `Attack`, `Dash`, `Hit`, `Dead` (set by `Adilet.TestPlayer`), `Swing`, `Super` (set by `VelaActionAnimator`);
+  - Base Layer: Idle/Walk/Run blend tree and jumps (tag `Loco`), from Any State by priority — Death, Super_Fire/Super_Charge, Hit, Dash, Attack_A (`Swing` < 0) / Attack_B (`Swing` > 0);
+  - `Aim` layer (override, upper-body mask, weight driven by script) and the additive `UpperBody` layer for recoil;
+- `Prefabs/Vela.prefab` with the components:
+  - `VelaActionAnimator` — for the game hero (TestPlayer): the swing side the same as TestPlayer's slash trail, the ultimate phase from `VelaSuperLaser`, and the Aim layer weight (raised for 0.9 s after each shot). It reads Adilet's private fields read-only via reflection;
+  - `VelaAnimator` — for `PlayerController` (the hero builder of Adilet disables it).
 
 **Tools → Isatay → Put Vela Into Open Scene** puts Vela in place of the player capsule in the open scene. It also fits the CharacterController (1.5 m) and the camera. New scenes from Build Playground / Build Dungeon pick up Vela automatically if the prefab is already built.
 
@@ -126,4 +137,5 @@ Mounting the cannon: the bones `WeaponSocket`, `WeaponSocket_Aim` and `WeaponSoc
 - No finger bones (mitten gloves).
 - Animations are simple hand keyframes (not mocap); locomotion is in place, moved by `PlayerController`.
 - Hair and scarf have bones but no physics.
-- Importing into Unity and the look of the shaders in the Editor have **not been checked** (the build was done without a running Editor). See the checklist in the section above.
+- Melee attacks, dash, hit, death and ultimate are short procedural clips; there is no IK on the ground and no physics on the cannon on death.
+- The first shot after a pause fires from the muzzle at the hip: the Aim layer rises only after the `Shot` event (≈0.08 s).

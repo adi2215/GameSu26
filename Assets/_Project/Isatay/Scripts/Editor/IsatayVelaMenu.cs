@@ -31,7 +31,7 @@ namespace Isatay.EditorTools
         // собственная скорость клипов (м/с) — из AnimateVela.py (CLIP_SPEED)
         const float WalkClipSpeed = 0.875f;
         const float RunClipSpeed = 2.66f;
-        static readonly string[] LoopClips = { "Idle", "Walk", "Run", "Jump_Air" };
+        static readonly string[] LoopClips = { "Idle", "Walk", "Run", "Jump_Air", "Aim", "Super_Charge", "Super_Fire" };
 
         // габариты Велы для CharacterController и камеры
         const float CharacterHeight = 1.5f;
@@ -99,6 +99,7 @@ namespace Isatay.EditorTools
             Remap(charImporter, "M_Vela_Hair", mHair);
             Remap(charImporter, "M_Vela_Face", mFace);
             charImporter.SaveAndReimport();
+            FixHumanMapping(charImporter);
 
             CommonModelSettings(cannonImporter);
             cannonImporter.importAnimation = false;
@@ -189,6 +190,22 @@ namespace Isatay.EditorTools
         // Анимации
         // ---------------------------------------------------------------------
 
+        /// <summary>
+        /// Автомаппинг Humanoid пропускает Chest (тогда Unity выбрасывает её вращение — а на ней повороты корпуса
+        /// в ударах и ульте) и принимает хвост волос за глаз. Ставим как надо.
+        /// </summary>
+        static void FixHumanMapping(ModelImporter mi)
+        {
+            var hd = mi.humanDescription;
+            if (hd.human == null || hd.human.Length == 0)
+                return;
+            var bones = hd.human.Where(h => h.humanName is not ("Chest" or "UpperChest" or "LeftEye" or "RightEye" or "Jaw")).ToList();
+            bones.Add(new HumanBone { humanName = "Chest", boneName = "Chest", limit = new HumanLimit { useDefaultValues = true } });
+            hd.human = bones.ToArray();
+            mi.humanDescription = hd;
+            mi.SaveAndReimport();
+        }
+
         static Dictionary<string, AnimationClip> ImportAnimations(Avatar avatar)
         {
             var ai = AssetImporter.GetAtPath(AnimFbx) as ModelImporter;
@@ -236,7 +253,8 @@ namespace Isatay.EditorTools
             var clips = AssetDatabase.LoadAllAssetsAtPath(AnimFbx).OfType<AnimationClip>()
                 .Where(c => !c.name.StartsWith("__preview__"))
                 .ToDictionary(c => c.name, c => c);
-            var need = new[] { "Idle", "Walk", "Run", "Jump_Start", "Jump_Air", "Jump_Land", "Shoot" };
+            var need = new[] { "Idle", "Walk", "Run", "Jump_Start", "Jump_Air", "Jump_Land", "Shoot", "Aim",
+                "Attack_A", "Attack_B", "Dash", "Hit", "Death", "Super_Charge", "Super_Fire" };
             var missing = need.Where(n => !clips.ContainsKey(n)).ToArray();
             if (missing.Length > 0)
             {
@@ -247,24 +265,48 @@ namespace Isatay.EditorTools
             return clips;
         }
 
+        /// <summary>
+        /// AC_Vela. Параметры: Speed, LocoScale, Grounded, Jump, Shoot — бег/прыжок/выстрел;
+        /// Attack, Dash, Hit, Dead — их выставляет Adilet.TestPlayer; Swing и Super — VelaActionAnimator.
+        /// Слои: Base (всё тело) → Aim (верх тела, override, вес ведёт VelaActionAnimator) → UpperBody (отдача, additive).
+        /// </summary>
         static AnimatorController BuildController(Dictionary<string, AnimationClip> clips)
         {
-            AssetDatabase.DeleteAsset(ControllerPath);
-            var ac = AnimatorController.CreateAnimatorControllerAtPath(ControllerPath);
+            // Контроллер не удаляем, а очищаем на месте: иначе префаб и сцены, уже загруженные в редактор,
+            // держат ссылку на удалённый объект и Вела остаётся без аниматора до перезапуска
+            var ac = AssetDatabase.LoadAssetAtPath<AnimatorController>(ControllerPath);
+            if (ac == null)
+                ac = AnimatorController.CreateAnimatorControllerAtPath(ControllerPath);
+            else
+            {
+                foreach (var sub in AssetDatabase.LoadAllAssetsAtPath(ControllerPath))
+                    if (sub != null && sub != ac)
+                        Object.DestroyImmediate(sub, true);
+                ac.parameters = new AnimatorControllerParameter[0];
+                ac.layers = new AnimatorControllerLayer[0];
+                ac.AddLayer("Base Layer");
+            }
             ac.AddParameter("Speed", AnimatorControllerParameterType.Float);
             ac.AddParameter("LocoScale", AnimatorControllerParameterType.Float);
             ac.AddParameter("Grounded", AnimatorControllerParameterType.Bool);
             ac.AddParameter("Jump", AnimatorControllerParameterType.Trigger);
             ac.AddParameter("Shoot", AnimatorControllerParameterType.Trigger);
+            ac.AddParameter("Attack", AnimatorControllerParameterType.Trigger);
+            ac.AddParameter("Swing", AnimatorControllerParameterType.Float);
+            ac.AddParameter("Dash", AnimatorControllerParameterType.Trigger);
+            ac.AddParameter("Hit", AnimatorControllerParameterType.Trigger);
+            ac.AddParameter("Dead", AnimatorControllerParameterType.Bool);
+            ac.AddParameter("Super", AnimatorControllerParameterType.Int);
             var ps = ac.parameters;
             foreach (var p in ps)
             {
                 if (p.name == "LocoScale") p.defaultFloat = 1f;
                 if (p.name == "Grounded") p.defaultBool = true;
+                if (p.name == "Swing") p.defaultFloat = -1f;
             }
             ac.parameters = ps;
 
-            // --- Base Layer: бег + прыжок
+            // --- Base Layer: бег + прыжок (тег Loco — поверх них можно целиться) и действия всем телом
             var sm = ac.layers[0].stateMachine;
             var loco = ac.CreateBlendTreeInController("Locomotion", out var tree, 0);
             tree.blendType = BlendTreeType.Simple1D;
@@ -275,11 +317,13 @@ namespace Isatay.EditorTools
             tree.AddChild(clips["Run"], RunClipSpeed);
             loco.speedParameter = "LocoScale";
             loco.speedParameterActive = true;
+            loco.tag = "Loco";
             sm.defaultState = loco;
 
             var jStart = State(sm, "Jump_Start", clips["Jump_Start"], new Vector3(300, 0));
             var jAir = State(sm, "Jump_Air", clips["Jump_Air"], new Vector3(550, 80));
             var jLand = State(sm, "Jump_Land", clips["Jump_Land"], new Vector3(300, 160));
+            jStart.tag = jAir.tag = jLand.tag = "Loco";
 
             Transition(loco, jStart, 0.05f).AddCondition(AnimatorConditionMode.If, 0, "Jump");
             Transition(loco, jAir, 0.15f).AddCondition(AnimatorConditionMode.IfNot, 0, "Grounded");
@@ -290,7 +334,53 @@ namespace Isatay.EditorTools
             Transition(jLand, jStart, 0.05f).AddCondition(AnimatorConditionMode.If, 0, "Jump");
             Transition(jLand, loco, 0.2f, exitTime: 0.55f);
 
-            // --- UpperBody: выстрел поверх любого движения (additive, ноги не трогает)
+            var death = State(sm, "Death", clips["Death"], new Vector3(-250, 300));
+            var fire = State(sm, "Super_Fire", clips["Super_Fire"], new Vector3(-250, 220));
+            var charge = State(sm, "Super_Charge", clips["Super_Charge"], new Vector3(-250, 140));
+            var hit = State(sm, "Hit", clips["Hit"], new Vector3(50, 300));
+            var dash = State(sm, "Dash", clips["Dash"], new Vector3(300, 300));
+            var attackA = State(sm, "Attack_A", clips["Attack_A"], new Vector3(550, 260));
+            var attackB = State(sm, "Attack_B", clips["Attack_B"], new Vector3(550, 340));
+
+            // Из любого состояния; порядок — приоритет (смерть важнее всего, потом ульта, урон, рывок, удар)
+            Any(sm, death, 0.08f, self: false).AddCondition(AnimatorConditionMode.If, 0, "Dead");
+            var anyFire = Any(sm, fire, 0.06f, self: false);
+            anyFire.AddCondition(AnimatorConditionMode.Equals, 2, "Super");
+            anyFire.AddCondition(AnimatorConditionMode.IfNot, 0, "Dead");
+            var anyCharge = Any(sm, charge, 0.1f, self: false);
+            anyCharge.AddCondition(AnimatorConditionMode.Equals, 1, "Super");
+            anyCharge.AddCondition(AnimatorConditionMode.IfNot, 0, "Dead");
+            foreach (var (state, trigger, blend) in new[] { (hit, "Hit", 0.03f), (dash, "Dash", 0.04f) })
+            {
+                var t = Any(sm, state, blend, self: true);
+                t.AddCondition(AnimatorConditionMode.If, 0, trigger);
+                t.AddCondition(AnimatorConditionMode.IfNot, 0, "Dead");
+                t.AddCondition(AnimatorConditionMode.Equals, 0, "Super");
+            }
+            // Сторона удара — как у дуги-следа TestPlayer: Swing < 0 справа налево, > 0 слева направо
+            foreach (var (state, mode) in new[] { (attackA, AnimatorConditionMode.Less), (attackB, AnimatorConditionMode.Greater) })
+            {
+                var t = Any(sm, state, 0.04f, self: true);
+                t.AddCondition(AnimatorConditionMode.If, 0, "Attack");
+                t.AddCondition(mode, 0f, "Swing");
+                t.AddCondition(AnimatorConditionMode.IfNot, 0, "Dead");
+                t.AddCondition(AnimatorConditionMode.Equals, 0, "Super");
+            }
+
+            // Возвраты
+            Transition(death, loco, 0.1f).AddCondition(AnimatorConditionMode.IfNot, 0, "Dead");
+            foreach (var s in new[] { charge, fire })
+            {
+                var t = Transition(s, loco, 0.22f);
+                t.AddCondition(AnimatorConditionMode.Equals, 0, "Super");
+                t.AddCondition(AnimatorConditionMode.IfNot, 0, "Dead");
+            }
+            Transition(hit, loco, 0.12f, exitTime: 0.75f);
+            Transition(dash, loco, 0.14f, exitTime: 0.55f);
+            Transition(attackA, loco, 0.12f, exitTime: 0.85f);
+            Transition(attackB, loco, 0.12f, exitTime: 0.85f);
+
+            // --- Маска верха тела
             var mask = AssetDatabase.LoadAssetAtPath<AvatarMask>(UpperMaskPath);
             if (mask == null)
             {
@@ -306,13 +396,23 @@ namespace Isatay.EditorTools
             }
             EditorUtility.SetDirty(mask);
 
+            // --- Aim: пушка на плече двумя руками поверх бега (override, вес 0 — его поднимает VelaActionAnimator)
+            ac.AddLayer("Aim");
+            // --- UpperBody: отдача выстрела поверх любого движения (additive, ноги не трогает)
             ac.AddLayer("UpperBody");
             var layers = ac.layers;
-            layers[1].blendingMode = AnimatorLayerBlendingMode.Additive;
-            layers[1].defaultWeight = 1f;
+            layers[1].blendingMode = AnimatorLayerBlendingMode.Override;
+            layers[1].defaultWeight = 0f;
             layers[1].avatarMask = mask;
+            layers[2].blendingMode = AnimatorLayerBlendingMode.Additive;
+            layers[2].defaultWeight = 1f;
+            layers[2].avatarMask = mask;
             ac.layers = layers;
-            var usm = ac.layers[1].stateMachine;
+
+            var asm = ac.layers[1].stateMachine;
+            asm.defaultState = State(asm, "Aim", clips["Aim"], new Vector3(300, 0));
+
+            var usm = ac.layers[2].stateMachine;
             var empty = usm.AddState("Empty", new Vector3(300, 0));
             usm.defaultState = empty;
             var shoot = State(usm, "Shoot", clips["Shoot"], new Vector3(300, 120));
@@ -327,6 +427,16 @@ namespace Isatay.EditorTools
             AssetDatabase.SaveAssets();
             Debug.Log($"[Vela] Animator Controller: {ControllerPath}");
             return ac;
+        }
+
+        static AnimatorStateTransition Any(AnimatorStateMachine sm, AnimatorState to, float duration, bool self)
+        {
+            var t = sm.AddAnyStateTransition(to);
+            t.duration = duration;
+            t.hasFixedDuration = true;
+            t.hasExitTime = false;
+            t.canTransitionToSelf = self;
+            return t;
         }
 
         static AnimatorState State(AnimatorStateMachine sm, string name, Motion motion, Vector3 pos)
@@ -365,6 +475,8 @@ namespace Isatay.EditorTools
             animator.runtimeAnimatorController = controller;
             if (vela.GetComponent<VelaAnimator>() == null)
                 vela.AddComponent<VelaAnimator>();
+            if (vela.GetComponent<VelaActionAnimator>() == null)
+                vela.AddComponent<VelaActionAnimator>();
 
             var socket = Find(vela.transform, "WeaponSocket");
             var socketAim = Find(vela.transform, "WeaponSocket_Aim");
