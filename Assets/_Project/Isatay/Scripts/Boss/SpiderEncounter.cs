@@ -24,7 +24,7 @@ namespace Isatay
         [SerializeField] private Material threadMaterial;
 
         [Header("Появление")]
-        [SerializeField] private string bossTitle = "ИНКУБАТОР";
+        [SerializeField] private string bossTitle = "АРАХНИД-ИНКУБАТОР";
         [SerializeField] private string bossSubtitle = "Тюремщик душ";
         [SerializeField] private float descendHeight = 32f;
         [SerializeField] private float descendTime = 3.2f;
@@ -34,7 +34,7 @@ namespace Isatay
 
         [Header("Победа")]
         [SerializeField] private string victoryTitle = "ДУШИ СВОБОДНЫ";
-        [SerializeField] private string victorySubtitle = "Инкубатор пал";
+        [SerializeField] private string victorySubtitle = "Арахнид-инкубатор пал";
         [SerializeField] private float maxDeathSequenceTime = 10f;
 
         public bool Started => _started;

@@ -10,7 +10,7 @@ Vela — анимации (Blender 4.x / 5.x).
        - пушка на правом плече: CTRL_Cannon (дочерняя к Chest) → CTRL_HandR → IK + Copy Rotation правой руки;
        - маркеры WeaponSocket / WeaponSocket_Aim / WeaponSocket_Up: по ним Unity ставит пушку в руку
          точно так же, как она стоит здесь (без угадывания осей костей после FBX).
-  2. Клипы (30 fps): Idle, Walk, Run, Jump_Start, Jump_Air, Jump_Land, Shoot. Ходьба/бег на месте.
+  2. Клипы (30 fps): Idle, Walk, Run, Jump_*, Shoot, Aim, Attack_A/B, Dash, Hit, Death, Super_Charge, Super_Fire.
   3. Экспорт: SM_Vela.fbx (модель, bind pose) и A_Vela_Anims.fbx (все клипы), копия в Unity.
   4. Превью: Preview/Anim_<Clip>.png — раскадровка каждого клипа.
 """
@@ -39,7 +39,10 @@ CARRY_PITCH = -14.0                          # дуло вверх
 CARRY_ROLL = -14.0                           # верх пушки наклонён наружу, от головы
 CARRY_YAW = 4.0                              # дуло чуть внутрь
 
-CTRL = ("CTRL_Cannon", "CTRL_HandR", "CTRL_Elbow_R", "CTRL_Foot_L", "CTRL_Foot_R", "CTRL_Knee_L", "CTRL_Knee_R")
+CTRL = ("CTRL_Cannon", "CTRL_HandR", "CTRL_Elbow_R", "CTRL_HandL", "CTRL_Elbow_L",
+        "CTRL_Foot_L", "CTRL_Foot_R", "CTRL_Knee_L", "CTRL_Knee_R")
+# левая кисть на верхней рукояти пушки (SupportHand): запястье чуть левее и выше рукояти, в осях пушки
+SUPPORT_WRIST = Vector((0.07, 0.03, 0.035))
 MARKERS = ("WeaponSocket_Aim", "WeaponSocket_Up")
 
 
@@ -151,6 +154,14 @@ def setup_controls(arm):
     bone("CTRL_Cannon", "Chest", matrix=D, length=0.12)
     bone("CTRL_HandR", "CTRL_Cannon", matrix=H_carry, length=0.08)
     bone("CTRL_Elbow_R", "Chest", head=pole_pos, tail=pole_pos + Vector((0, 0, 0.05)))
+    # левая рука: цель на верхней рукояти пушки (двуручный хват — прицел, ульта), полюс локтя снаружи-снизу
+    sup = bpy.data.objects.get("SupportHand")
+    gobj0 = bpy.data.objects["WeaponGrip"]
+    sup_local = (gobj0.matrix_world.inverted() @ sup.matrix_world.translation) if sup else Vector((-0.09, -0.21, 0.48))
+    hand_l = D @ (sup_local + SUPPORT_WRIST)
+    bone("CTRL_HandL", "CTRL_Cannon", head=hand_l, tail=hand_l + D.to_3x3() @ Vector((0, -0.08, 0)))
+    pole_l = eb["UpperArm_L"].head.copy() + Vector((0.32, 0.12, -0.3))
+    bone("CTRL_Elbow_L", "Chest", head=pole_l, tail=pole_l + Vector((0, 0, 0.05)))
     for side, s in (("L", 1), ("R", -1)):
         f = eb[f"Foot_{side}"]
         bone(f"CTRL_Foot_{side}", "Root", head=f.head.copy(), tail=f.tail.copy(), roll=f.roll)
@@ -194,6 +205,10 @@ def setup_controls(arm):
 
     ik_c("LowerArm_R", "CTRL_HandR", "CTRL_Elbow_R", elbow_angle)
     copy_rot("Hand_R", "CTRL_HandR")
+    ikl = ik_c("LowerArm_L", "CTRL_HandL", "CTRL_Elbow_L", 0)
+    pole_l_pos = arm.pose.bones["CTRL_Elbow_L"].head.copy()
+    left_angle = _calibrate_pole(arm, "LowerArm_L", lambda: (pb["LowerArm_L"].head - pole_l_pos).length, step=10)
+    ikl.influence = 0.0   # включается только в клипах с двуручным хватом (ключ "_ikL" в позе)
     leg_angles = {}
     for side in "LR":
         ik_c(f"LowerLeg_{side}", f"CTRL_Foot_{side}", f"CTRL_Knee_{side}", 0)
@@ -225,7 +240,7 @@ def setup_controls(arm):
 
     hand_err = (pb["Hand_R"].matrix.translation - H_carry.translation).length
     print(f"[Vela anim] wrist err {wrist_err:.4f}, hand err {hand_err:.4f}, elbow pole {elbow_angle:.0f}°, "
-          f"legs {leg_angles}")
+          f"left arm {left_angle}, legs {leg_angles}")
     return D
 
 
@@ -273,6 +288,8 @@ def P(spec, bone, loc=None, **rot):
 def apply_pose(arm, spec, frame=None):
     pb = arm.pose.bones
     for name in KEYED:
+        if name.startswith("_"):
+            continue
         b = pb[name]
         rest = arm.data.bones[name].matrix_local.to_3x3()
         inv = rest.inverted()
@@ -285,6 +302,12 @@ def apply_pose(arm, spec, frame=None):
         if frame is not None:
             b.keyframe_insert("rotation_quaternion", frame=frame, group=name)
             b.keyframe_insert("location", frame=frame, group=name)
+    # двуручный хват: влияние IK левой руки (0 — рука свободна, 1 — на рукояти пушки)
+    c = pb["LowerArm_L"].constraints.get("IK")
+    if c is not None:
+        c.influence = max(0.0, min(1.0, spec.get("_ikL", 0.0)))
+        if frame is not None:
+            c.keyframe_insert("influence", frame=frame, group="LowerArm_L")
 
 
 # стопа: голеностоп в (0, 0.005, 0.11) от пола, носок (подушечка) смещён на (0, -0.095, -0.07)
@@ -338,27 +361,31 @@ def base_stance(spec, crouch=0.012):
 
 
 def pose_idle(p):
+    """Стойка: дыхание, перенос веса с ноги на ногу, взгляд по сторонам, пушка «дышит» вместе с корпусом."""
     s = base_stance({})
-    P(s, "Hips", loc=(0, 0, -0.004 * (1 - cs(p)) * 0.5), Z=1.5 * sn(p))
-    P(s, "Spine", X=1.0 * sn(p - 0.05))
-    P(s, "Chest", X=-1.8 * sn(p))                 # дыхание
+    P(s, "Hips", loc=(0.007 * sn(p), 0, -0.004 * (1 - cs(p)) * 0.5), Z=1.5 * sn(p), Y=-1.6 * sn(p))
+    P(s, "Spine", X=1.0 * sn(p - 0.05), Y=1.0 * sn(p))           # корпус выравнивается против таза
+    P(s, "Chest", X=-1.8 * sn(2 * p), Y=0.6 * sn(p + 0.1))          # дыхание — два вдоха за цикл
     P(s, "Neck", X=0.8 * sn(p + 0.1))
-    P(s, "Head", X=1.2 * sn(p + 0.25), Z=2.0 * sn(p + 0.4))
+    P(s, "Head", X=1.2 * sn(p + 0.25) + 0.8 * sn(2 * p), Z=4.0 * sn(p + 0.4), Y=1.2 * sn(p + 0.3))
+    P(s, "CTRL_Foot_L", loc=(0, 0, 0.004 * max(0.0, -sn(p))))       # разгруженная нога чуть отрывает пятку
+    P(s, "CTRL_Foot_R", loc=(0, 0, 0.004 * max(0.0, sn(p))))
     P(s, "UpperArm_L", Y=2.5 * sn(p - 0.1), X=2 * sn(p + 0.2))
     P(s, "LowerArm_L", X=-3 * (0.5 - 0.5 * cs(p - 0.15)))
-    P(s, "CTRL_Cannon", loc=(0, 0, 0.004 * sn(p - 0.15)), X=0.8 * sn(p - 0.2))
-    return secondary(s, p, amp=0.6)
+    P(s, "Hand_L", X=4 * sn(p - 0.2))
+    P(s, "CTRL_Cannon", loc=(0, 0, 0.005 * sn(2 * p - 0.15)), X=1.0 * sn(2 * p - 0.2), Z=1.2 * sn(p - 0.3))
+    return secondary(s, p, amp=0.7)
 
 
 def pose_locomotion(p, run):
     if run:
-        stride, stance, lift, kick = 0.54, 0.38, 0.16, 0.06
-        crouch, bob, lean = 0.075, 0.022, 9
-        arm_sw, elbow, yaw = 30, -55, 9
+        stride, stance, lift, kick = 0.56, 0.38, 0.17, 0.07
+        crouch, bob, lean = 0.08, 0.026, 12
+        arm_sw, elbow, yaw = 38, -60, 10
     else:
         stride, stance, lift, kick = 0.42, 0.6, 0.075, 0.0
         crouch, bob, lean = 0.042, 0.012, 3.5
-        arm_sw, elbow, yaw = 16, -14, 6
+        arm_sw, elbow, yaw = 18, -16, 6
     s = {}
     for side, ph in (("L", p), ("R", p + 0.5)):
         off, pitch, toes = foot_cycle(ph, stride, stance, lift, kick)
@@ -369,11 +396,14 @@ def pose_locomotion(p, run):
     P(s, "Spine", X=lean * 0.6, Z=yaw * 0.5 * cs(p))
     P(s, "Chest", X=lean * 0.4 + 1.5 * cs(2 * (p - low)), Z=yaw * 0.6 * cs(p))
     P(s, "Head", X=-lean * 0.8 - 1.5 * cs(2 * (p - low)), Z=yaw * 0.4 * cs(p))
-    # левая рука — в противофазе с левой ногой
-    P(s, "UpperArm_L", X=arm_sw * cs(p), Y=12)
-    P(s, "LowerArm_L", X=elbow - 10 * max(0.0, -cs(p)))
-    P(s, "CTRL_Cannon", loc=(0, 0, 0.008 * cs(2 * (p - low - 0.08))), X=(2.5 if run else 1.2) * cs(2 * (p - low - 0.1)))
-    return secondary(s, p, amp=1.6 if run else 1.0, freq=2, lift=14 if run else 4, side=0)
+    # левая рука — в противофазе с левой ногой, на бегу работает согнутой
+    P(s, "UpperArm_L", X=arm_sw * cs(p), Y=12 + (6 * max(0.0, cs(p)) if run else 0))
+    P(s, "LowerArm_L", X=elbow - 12 * max(0.0, -cs(p)))
+    P(s, "Hand_L", X=-8 * cs(p) if run else 0)
+    # пушка пружинит на шагах; на бегу её прижимает к боку и чуть опускает ствол
+    P(s, "CTRL_Cannon", loc=(0, 0.015 if run else 0, (0.016 if run else 0.008) * cs(2 * (p - low - 0.08))),
+      X=(6 if run else 0) + (4 if run else 1.2) * cs(2 * (p - low - 0.12)), Z=(2 if run else 1) * cs(p - 0.1))
+    return secondary(s, p, amp=1.8 if run else 1.0, freq=2, lift=18 if run else 4, side=0)
 
 
 def pose_jump_start(f, n):
@@ -425,26 +455,235 @@ def pose_jump_land(f, n):
     return s
 
 
-def pose_shoot(f, n):
-    t = f / n
-    r = smooth(0, 0.12, t) * (1 - smooth(0.12, 1.0, t)) ** 1.6     # резкий удар, плавный возврат
-    s = pose_idle(0.0)
-    P(s, "CTRL_Cannon", loc=(0, 0.06 * r, 0.012 * r), X=-4 * r)
-    P(s, "Chest", X=-3.5 * r, Z=3 * r)
-    P(s, "Spine", X=-1.5 * r)
-    P(s, "Head", X=3 * r, Z=-2 * r)
-    P(s, "Hips", loc=(0, 0.012 * r, -0.012 * r))
-    P(s, "UpperArm_L", X=-8 * r, Y=-6 * r)
-    P(s, "HairTail_01", X=-8 * r)
-    P(s, "HairTail_02", X=-10 * r)
-    P(s, "Scarf_02", X=-5 * r)
-    P(s, "Scarf_03", X=-8 * r)
+# --- двуручный хват: ствол горизонтально (в переноске он смотрит вверх на ~26°), левая кисть на верхней рукояти
+AIM_PITCH = 24
+
+
+def aim_upper(s, w=1.0):
+    P(s, "Spine", Z=-4 * w)
+    P(s, "Chest", Z=-6 * w, X=3 * w)
+    P(s, "CTRL_Cannon", loc=(0, -0.05 * w, 0.07 * w), X=AIM_PITCH * w, Z=10 * w)   # Z: ствол снова вперёд
+    P(s, "Neck", Z=3 * w)
+    P(s, "Head", X=4 * w, Z=5 * w)          # взгляд вдоль ствола
+    s["_ikL"] = w
     return s
+
+
+def pose_aim(p):
+    """Прицел (слой верха тела в Unity): пушка у бедра двумя руками, дыхание и лёгкий дрейф ствола."""
+    s = base_stance({})
+    P(s, "Chest", X=-1.2 * sn(p))
+    P(s, "Head", X=0.6 * sn(p + 0.2))
+    P(s, "CTRL_Cannon", loc=(0, 0, 0.003 * sn(p - 0.1)), X=0.8 * sn(p - 0.15), Z=0.8 * sn(p + 0.3))
+    aim_upper(s)
+    return secondary(s, p, amp=0.5)
+
+
+def pose_shoot(f, n):
+    """Отдача (аддитивный слой поверх прицела/бега): резкий удар назад и вверх, плечи откидывает, плавный возврат."""
+    t = f / n
+    r = smooth(0, 0.08, t) * (1 - smooth(0.08, 1.0, t)) ** 1.8
+    s = pose_aim(0.0)
+    P(s, "CTRL_Cannon", loc=(0, 0.09 * r, 0.025 * r), X=-13 * r, Z=-2 * r)
+    P(s, "Chest", X=-6 * r, Z=4 * r)
+    P(s, "Spine", X=-3 * r)
+    P(s, "Neck", X=-2 * r)
+    P(s, "Head", X=4 * r, Z=-3 * r)
+    P(s, "Hips", loc=(0, 0.02 * r, -0.015 * r))
+    P(s, "HairTail_01", X=-10 * r)
+    P(s, "HairTail_02", X=-14 * r)
+    P(s, "Scarf_02", X=-6 * r)
+    P(s, "Scarf_03", X=-10 * r)
+    return s
+
+
+def _swing(u, d, foot):
+    """Удар пушкой как дубиной: u=0 — замах, u=1 — конец удара. d=+1 справа налево, d=-1 слева направо.
+    foot — какая нога шагает вперёд."""
+    s = {}
+    L = lambda a, b: lerp(a, b, u)
+    # поворот корпуса: в сумме ствол проходит ~150° по горизонтали
+    P(s, "Hips", loc=(0, L(0.03, -0.05), L(-0.04, -0.09)), Z=d * L(-12, 15), X=L(0, 7))
+    P(s, "Spine", Z=d * L(-15, 18), X=L(-2, 6))
+    P(s, "Chest", Z=d * L(-24, 28), X=L(-4, 6))
+    P(s, "Neck", Z=-d * L(-8, 9))
+    P(s, "Head", Z=-d * L(-12, 16), X=L(-4, 2))     # голова держит цель
+    if d > 0:   # справа налево: пушка заведена вправо-назад, удар уводит ствол влево
+        P(s, "CTRL_Cannon", loc=(0, L(0.05, -0.07), L(0.08, 0.03)), X=L(16, 30), Z=L(-26, 34))
+    else:       # слева направо: ствол заведён через корпус влево, удар — наотмашь вправо
+        P(s, "CTRL_Cannon", loc=(0, L(-0.04, 0.02), L(0.1, 0.04)), X=L(20, 30), Z=L(40, -30))
+    # шаг вперёд одной ногой, другая отталкивается носком
+    front, back = ("L", "R") if foot == "L" else ("R", "L")
+    fs = 1 if front == "L" else -1
+    P(s, f"CTRL_Foot_{front}", loc=(0.03 * fs, L(-0.05, -0.2), 0), Z=6 * fs)
+    pitch = L(0, 22)
+    P(s, f"CTRL_Foot_{back}", loc=Vector((-0.02 * fs, L(0.06, 0.12), 0)) + foot_roll(pitch), X=pitch, Z=-6 * fs)
+    P(s, f"Toes_{back}", X=-pitch * 0.8)
+    # левая рука — противовес
+    if d > 0:
+        P(s, "UpperArm_L", X=L(-35, 32), Y=L(-18, -28))
+        P(s, "LowerArm_L", X=L(-35, -20))
+    else:
+        P(s, "UpperArm_L", X=L(-20, 10), Y=L(5, -55))
+        P(s, "LowerArm_L", X=L(-50, -10))
+    return s
+
+
+def pose_attack(f, n, d):
+    t = f / n
+    # 0..0.12 — замах (держим), 0.12..0.45 — удар с разгоном, перелёт, 0.55..1 — возврат в стойку
+    k = smooth(0.1, 0.42, t)
+    u = 1.14 * (1 - (1 - k) ** 3) - 0.14 * smooth(0.42, 0.62, t)
+    s = _swing(u, d, "L" if d > 0 else "R")
+    if d < 0:
+        s["_ikL"] = 0.7 * (1 - smooth(0.1, 0.3, t))    # слева направо: замах двумя руками, удар — одной
+    lag = (1 - u) * 18 - smooth(0.12, 0.45, t) * 10
+    secondary(s, t, amp=0.3, lift=10 * u, side=d * lag)
+    _blend_into(s, pose_idle(0.0), smooth(0.55, 1.0, t))
+    return s
+
+
+def pose_dash(f, n):
+    """Рывок: низкий выпад вперёд, пушка прижата, левая рука отброшена назад, волосы и шарф тянутся следом."""
+    t = f / n
+    k = smooth(0, 0.18, t) * (1 - 0.15 * smooth(0.3, 0.6, t))
+    s = {}
+    P(s, "Hips", loc=(0, 0.02 * k, -0.12 * k), X=16 * k)
+    P(s, "Spine", X=18 * k)
+    P(s, "Chest", X=12 * k, Z=-6 * k)
+    P(s, "Neck", X=-12 * k)
+    P(s, "Head", X=-26 * k, Z=4 * k)
+    P(s, "CTRL_Foot_L", loc=(0.015, -0.2 * k, 0.06 * k), X=-12 * k)
+    pitch = 45 * k
+    P(s, "CTRL_Foot_R", loc=Vector((-0.015, 0.3 * k, 0.1 * k)) + foot_roll(pitch), X=pitch)
+    P(s, "Toes_R", X=-20 * k)
+    P(s, "UpperArm_L", X=55 * k, Y=-12 * k)
+    P(s, "LowerArm_L", X=-25 * k)
+    P(s, "CTRL_Cannon", loc=(0, 0.07 * k, 0.03 * k), X=level_cannon(46, elevation=8) * k, Z=-4 * k)
+    secondary(s, t * 2, amp=0.5, freq=2, lift=40 * k)
+    _blend_into(s, pose_locomotion(0.2, run=True), smooth(0.6, 1.0, t))
+    return s
+
+
+def _hit(s, h, big=1.0):
+    P(s, "Hips", loc=(0, 0.05 * h, -0.05 * h), X=-8 * h)
+    P(s, "Spine", X=-12 * h, Z=4 * h)
+    P(s, "Chest", X=-14 * h, Z=8 * h)
+    P(s, "Neck", X=-6 * h)
+    P(s, "Head", X=-14 * h, Z=-10 * h)
+    P(s, "UpperArm_L", X=-30 * h, Y=-40 * h * big)
+    P(s, "LowerArm_L", X=-30 * h)
+    # корпус откидывает назад на ~34° — ствол задирается вместе с ним; гасим, чтобы дёрнулся лишь на ~20°
+    P(s, "CTRL_Cannon", loc=(0, 0.05 * h, 0.04 * h), X=14 * h)
+    P(s, "CTRL_Foot_R", loc=(0, 0.06 * h, 0))
+    P(s, "HairTail_01", X=14 * h)
+    P(s, "HairTail_02", X=20 * h)
+    for i, b in enumerate(("Scarf_01", "Scarf_02", "Scarf_03")):
+        P(s, b, X=(6 + 5 * i) * h)
+    return s
+
+
+def pose_hit(f, n):
+    """Получила урон: корпус отбрасывает назад, голова откидывается, рука взлетает; быстрый возврат."""
+    t = f / n
+    h = smooth(0, 0.12, t) * (1 - smooth(0.12, 1.0, t)) ** 1.3
+    s = pose_idle(0.0)
+    return _hit(s, h)
+
+
+def pose_death(f, n):
+    """Смерть: сильный удар, ноги подкашиваются, тело обмякает (в Unity визуал ещё и заваливается на спину)."""
+    t = f / n
+    h = smooth(0, 0.08, t) * (1 - smooth(0.08, 0.4, t))
+    limp = smooth(0.18, 0.75, t)
+    s = base_stance({})
+    _hit(s, h * 1.4, big=1.3)
+    P(s, "Hips", loc=(0, 0.04 * limp, -0.16 * limp), X=-6 * limp)
+    P(s, "Spine", X=-8 * limp, Y=5 * limp)
+    P(s, "Chest", X=-12 * limp, Z=6 * limp)
+    P(s, "Neck", X=-10 * limp)
+    P(s, "Head", X=-22 * limp, Z=18 * limp, Y=-8 * limp)
+    P(s, "UpperArm_L", Y=-55 * limp, X=-10 * limp)
+    P(s, "LowerArm_L", X=-20 * limp)
+    P(s, "Hand_L", X=20 * limp)
+    # В Unity мёртвую Велу ещё и заваливает на спину (визуал −90° по X): «вперёд» тела станет «вверх».
+    # Поэтому пушка выпадает вбок (вправо, поперёк тела) — на земле она ляжет рядом, а не встанет стволом в небо
+    P(s, "CTRL_Cannon", loc=(-0.05 * limp, 0.04 * limp, -0.1 * limp), Z=-110 * limp, X=40 * limp)
+    # (углы подобраны по направлению ствола: вправо и на ~20° вниз в осях тела)
+    P(s, "CTRL_Foot_L", loc=(0.03 * limp, -0.04 * limp, 0), Z=18 * limp)
+    P(s, "CTRL_Foot_R", loc=(-0.03 * limp, 0.03 * limp, 0), Z=-15 * limp)
+    P(s, "HairTail_01", X=-10 * limp)
+    P(s, "HairTail_02", X=-14 * limp)
+    return s
+
+
+# ствол в переноске смотрит вверх на столько градусов; наклон корпуса вперёд (сумма X у Hips/Spine/Chest)
+# опускает его — level_cannon возвращает нужный угол
+CARRY_ELEVATION = 26.0
+
+
+def level_cannon(torso_pitch, elevation=0.0):
+    """Поворот CTRL_Cannon по X, чтобы ствол смотрел под углом elevation к горизонту при наклоне корпуса torso_pitch."""
+    return CARRY_ELEVATION - torso_pitch - elevation
+
+
+def _brace(s, w=1.0, lean=0.0):
+    """Стойка ульты: ноги широко, правая назад, корпус боком; пушка горизонтально двумя руками у бедра.
+    lean — дополнительный наклон вперёд (луч: наваливается против отдачи), ствол при этом остаётся горизонтальным."""
+    P(s, "CTRL_Foot_L", loc=(0.08 * w, -0.14 * w, 0), Z=10 * w)
+    P(s, "CTRL_Foot_R", loc=(-0.08 * w, 0.16 * w, 0), Z=-22 * w)
+    P(s, "Hips", loc=(0, 0.02 * w, -0.11 * w), Z=-12 * w, X=(6 + lean * 0.3) * w)
+    P(s, "Spine", Z=-6 * w, X=(6 + lean * 0.3) * w)
+    P(s, "Chest", Z=-4 * w, X=(8 + lean * 0.4) * w)
+    P(s, "CTRL_Cannon", loc=(0, -0.04 * w, 0.06 * w), X=level_cannon((20 + lean) * w), Z=22 * w)
+    P(s, "Neck", Z=8 * w)
+    P(s, "Head", X=6 * w, Z=12 * w)
+    s["_ikL"] = w
+    return s
+
+
+def _wind(s, p, strength, freq):
+    """Поток энергии: хвост волос и шарф отдувает назад, они быстро трепещут."""
+    P(s, "HairTail_01", X=-22 * strength + 5 * sn(freq * p), Z=4 * sn(freq * p + 0.3))
+    P(s, "HairTail_02", X=-28 * strength + 8 * sn(freq * p - 0.2), Z=6 * sn(freq * p + 0.1))
+    for i, b in enumerate(("Scarf_01", "Scarf_02", "Scarf_03")):
+        P(s, b, X=-(14 + 10 * i) * strength + (3 + 3 * i) * sn(freq * p - 0.15 * (i + 1)),
+          Y=(2 + 2 * i) * sn(freq * p + 0.2 * i))
+    return s
+
+
+def pose_super_charge(p):
+    """Заряд ульты (цикл): стойка-упор, пушку трясёт от набираемой энергии, волосы отдувает."""
+    s = _brace({})
+    tremble = 1.2
+    P(s, "CTRL_Cannon", loc=(0.004 * sn(5 * p), 0, 0.004 * sn(5 * p + 0.25)), X=tremble * sn(5 * p), Z=tremble * sn(4 * p + 0.3))
+    P(s, "Chest", X=1.5 * sn(p), Z=0.8 * sn(5 * p + 0.1))
+    P(s, "Hips", loc=(0, 0, -0.006 * (1 - cs(p))))
+    P(s, "Head", X=1.0 * sn(p + 0.2))
+    return _wind(s, p, 0.6, 4)
+
+
+def pose_super_fire(p):
+    """Луч ульты (цикл): навалилась вперёд против отдачи, пушку бьёт и трясёт, всё сдувает назад."""
+    s = _brace({}, lean=12)
+    P(s, "Hips", loc=(0, 0.03, -0.035))
+    P(s, "Head", X=-6)                                 # голова не клонится вместе с корпусом — смотрит вдоль луча
+    P(s, "CTRL_Foot_R", loc=(0, 0.04, 0))
+    kick = 0.5 + 0.5 * cs(3 * p)                      # три толчка отдачи за цикл
+    P(s, "CTRL_Cannon", loc=(0.005 * sn(6 * p), 0.04 + 0.025 * kick, 0.006 * sn(6 * p + 0.25)),
+      X=-3 * kick + 1.5 * sn(6 * p), Z=1.5 * sn(6 * p + 0.4))
+    P(s, "Chest", X=-2 * kick, Z=1.2 * sn(6 * p))
+    P(s, "Spine", X=-1 * kick)
+    P(s, "CTRL_Cannon", X=3 * kick)                    # корпус откидывает — ствол держим ровно
+    return _wind(s, p, 1.0, 6)
 
 
 def _blend_into(spec, target, t):
     """Плавно уводит spec в target (умножаем вращения на (1-t), добавляем target·t)."""
     for name in set(spec) | set(target):
+        if name.startswith("_"):            # числовые ключи (влияние IK)
+            spec[name] = spec.get(name, 0.0) * (1 - t) + target.get(name, 0.0) * t
+            continue
         a = spec.get(name, {"loc": Vector(), "rot": []})
         b = target.get(name, {"loc": Vector(), "rot": []})
         spec[name] = {"loc": a["loc"] * (1 - t) + b["loc"] * t,
@@ -460,6 +699,14 @@ CLIPS = {
     "Jump_Air": (20, True, lambda f, n: pose_jump_air(f / n)),
     "Jump_Land": (12, False, pose_jump_land),
     "Shoot": (14, False, pose_shoot),
+    "Aim": (40, True, lambda f, n: pose_aim(f / n)),
+    "Attack_A": (12, False, lambda f, n: pose_attack(f, n, +1)),   # справа налево
+    "Attack_B": (12, False, lambda f, n: pose_attack(f, n, -1)),   # слева направо
+    "Dash": (10, False, pose_dash),
+    "Hit": (12, False, pose_hit),
+    "Death": (30, False, pose_death),
+    "Super_Charge": (20, True, lambda f, n: pose_super_charge(f / n)),
+    "Super_Fire": (12, True, lambda f, n: pose_super_fire(f / n)),
 }
 # собственная скорость клипов (м/с) — для blend tree в Unity
 CLIP_SPEED = {"Walk": 0.42 / (0.6 * 24 / FPS), "Run": 0.54 / (0.38 * 16 / FPS)}

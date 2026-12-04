@@ -71,7 +71,7 @@ namespace Isatay.EditorTools
             SetObject(bossArena, "bossSpawn", bossSpawn);
             SetBool(bossArena, "autoStart", false);
             SetBool(bossArena, "showDebugPanel", false);
-            SetString(bossArena, "bossTitle", "ИНКУБАТОР");
+            SetString(bossArena, "bossTitle", "АРАХНИД-ИНКУБАТОР");
             SetBool(bossArena, "showOverlay", false); // полосу босса рисует GameplayHud
             SetFloat(bossArena, "killPlaneY", FloorY - 40f);
             bossSpawn.SetParent(arenaGo.transform, true);
@@ -316,7 +316,7 @@ namespace Isatay.EditorTools
             phases.arraySize = 2;
             FillSpiderPhase(phases.GetArrayElementAtIndex(0), "Плетение", 1f, 1f, 1f,
                 attacks["Stab"], attacks["Slam"], attacks["WebSpit"], attacks["WallClimb"], attacks["WebSnare"], attacks["WebMortar"]);
-            FillSpiderPhase(phases.GetArrayElementAtIndex(1), "Ярость инкубатора", 0.5f, 1.25f, 1.2f,
+            FillSpiderPhase(phases.GetArrayElementAtIndex(1), "Ярость арахнида-инкубатора", 0.5f, 1.25f, 1.2f,
                 attacks["Stab"], attacks["Slam"], attacks["WebSpitRage"], attacks["Leap"], attacks["SoulBurst"], attacks["WallClimbRage"], attacks["WebSnareRage"], attacks["WebMortarRage"]);
             brainSo.ApplyModifiedPropertiesWithoutUndo();
 
