@@ -223,6 +223,7 @@ namespace Adilet
             if (_show <= 0.001f || string.IsNullOrEmpty(_shownText))
                 return;
 
+            GUI.depth = -5; // поверх HUD и киношных полос
             float scale = Mathf.Max(0.5f, Screen.height / 1080f);
             EnsureStyles(scale);
 
@@ -249,7 +250,9 @@ namespace Adilet
 
             float margin = 44f * scale;
             float size = 196f * scale;
-            var portrait = new Rect(margin - (1f - portraitIn) * 80f * scale, Screen.height - margin - size, size, size);
+            // В катсцене снизу чёрная полоса — окно встаёт над ней, текст не прячется
+            float lift = Mathf.Max(0f, GameHud.LetterboxBar - margin * 0.5f);
+            var portrait = new Rect(margin - (1f - portraitIn) * 80f * scale, Screen.height - margin - size - lift, size, size);
 
             float panelHeight = 118f * scale;
             float panelX = portrait.xMax + 22f * scale - (1f - panelIn) * 40f * scale;

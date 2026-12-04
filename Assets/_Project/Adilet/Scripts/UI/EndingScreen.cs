@@ -43,7 +43,7 @@ namespace Adilet
         private Item[] _items;
 
         private Font _font;
-        private GUIStyle _titleStyle, _taglineStyle, _itemStyle, _statStyle, _statValueStyle, _glowStyle, _footerStyle;
+        private GUIStyle _titleStyle, _taglineStyle, _itemStyle, _statStyle, _statValueStyle, _glowStyle, _footerStyle, _outlineStyle;
         private float _styleScale = -1f;
         private Texture2D _shade, _glowBar;
 
@@ -195,9 +195,9 @@ namespace Adilet
             float breathe = 0.85f + 0.15f * Mathf.Sin(t * 2f);
             var previous = GUI.color;
 
-            // Тёмная дымка слева — мир (Башня вдали) остаётся видно справа
+            // Плотная тёмная панель слева (текст читается на любом небе), справа видно Башню вдали
             GUI.color = new Color(1f, 1f, 1f, appear);
-            GUI.DrawTexture(new Rect(0f, 0f, Screen.width * 0.66f, Screen.height), _shade);
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width * 0.72f, Screen.height), _shade);
             GUI.color = previous;
 
             float left = Screen.width * 0.08f;
@@ -209,8 +209,8 @@ namespace Adilet
             var titleRect = new Rect(left, y, titleSize.x + 20f, titleSize.y);
             GlowText(titleRect, titleText, _titleStyle, new Color(1f, 1f, 1f, appear), appear, breathe, 6f * scale);
             GlowBar(new Rect(left, titleRect.yMax + 4f * scale, titleSize.x * appear, 3f * scale), appear * breathe, scale);
-            _taglineStyle.normal.textColor = new Color(1f, 0.95f, 0.85f, 0.9f * appear);
-            GUI.Label(new Rect(left, titleRect.yMax + 18f * scale, Screen.width * 0.55f, 36f * scale), tagline, _taglineStyle);
+            OutlinedLabel(new Rect(left, titleRect.yMax + 18f * scale, Screen.width * 0.55f, 40f * scale), tagline, _taglineStyle,
+                new Color(1f, 0.96f, 0.88f, appear), scale);
 
             // Итоги
             y = titleRect.yMax + 90f * scale;
@@ -232,17 +232,17 @@ namespace Adilet
                 var rect = new Rect(x, y, size.x, size.y);
                 item.Rect = new Rect(left - 30f * scale, y - 6f * scale, Mathf.Max(size.x + 60f * scale, 420f * scale), size.y + 22f * scale);
                 if (h > 0.01f)
-                {
-                    _statValueStyle.normal.textColor = new Color(glowColor.r, glowColor.g, glowColor.b, items * h);
-                    GUI.Label(new Rect(x - 30f * scale, y + size.y * 0.5f - 14f * scale, 24f * scale, 28f * scale), "◆", _statValueStyle);
-                }
-                GlowText(rect, label, _itemStyle, new Color(1f, 1f, 1f, items * (0.65f + 0.35f * h)), items, (0.3f + 0.7f * h) * breathe, 3f * scale);
+                    OutlinedLabel(new Rect(x - 30f * scale, y + size.y * 0.5f - 16f * scale, 28f * scale, 32f * scale), "◆", _statValueStyle,
+                        new Color(glowColor.r, glowColor.g, glowColor.b, items * h), scale);
+                var itemColor = Color.Lerp(new Color(0.86f, 0.88f, 0.95f), Color.white, h);
+                itemColor.a = items;
+                GlowText(rect, label, _itemStyle, itemColor, items, (0.3f + 0.7f * h) * breathe, 3f * scale);
                 GlowBar(new Rect(x, rect.yMax + 2f * scale, size.x * (0.35f + 0.75f * h), 2f * scale), items * (0.35f + 0.65f * h) * breathe, scale);
                 y += 74f * scale;
             }
 
-            _footerStyle.normal.textColor = new Color(1f, 1f, 1f, 0.6f * items);
-            GUI.Label(new Rect(left, Screen.height - 60f * scale, Screen.width * 0.6f, 30f * scale), thanks, _footerStyle);
+            OutlinedLabel(new Rect(left, Screen.height - 64f * scale, Screen.width * 0.6f, 34f * scale), thanks, _footerStyle,
+                new Color(1f, 0.95f, 0.85f, 0.9f * items), scale);
             GUI.color = previous;
         }
 
@@ -256,12 +256,11 @@ namespace Adilet
                 if (icon != null)
                     GUI.DrawTexture(new Rect(left, y + 2f * scale, icon32, icon32), icon);
                 GUI.color = previous;
-                _statStyle.normal.textColor = new Color(0.9f, 0.92f, 1f, 0.85f * alpha);
-                GUI.Label(new Rect(left + 48f * scale, y, 360f * scale, 40f * scale), label, _statStyle);
-                _statValueStyle.normal.textColor = new Color(glowColor.r, glowColor.g, glowColor.b, alpha);
-                GUI.Label(new Rect(left + 330f * scale, y - 2f * scale, 260f * scale, 44f * scale), value, _statValueStyle);
+                OutlinedLabel(new Rect(left + 50f * scale, y, 360f * scale, 44f * scale), label, _statStyle, new Color(1f, 1f, 1f, alpha), scale);
+                OutlinedLabel(new Rect(left + 360f * scale, y - 3f * scale, 280f * scale, 48f * scale), value, _statValueStyle,
+                    new Color(glowColor.r, glowColor.g, glowColor.b, alpha), scale);
             }
-            y += 52f * scale;
+            y += 56f * scale;
         }
 
         private void GlowText(Rect rect, string text, GUIStyle style, Color main, float alpha, float glow, float radius)
@@ -276,8 +275,37 @@ namespace Adilet
                 var offset = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius;
                 GUI.Label(new Rect(rect.x + offset.x, rect.y + offset.y, rect.width, rect.height), text, _glowStyle);
             }
+            Outline(rect, text, style, main.a, Mathf.Max(1f, radius * 0.4f));
             style.normal.textColor = main;
             GUI.Label(rect, text, style);
+        }
+
+        /// <summary>Текст с тёмной обводкой — читается и на светлом небе.</summary>
+        private void OutlinedLabel(Rect rect, string text, GUIStyle style, Color color, float scale)
+        {
+            if (color.a <= 0.001f)
+                return;
+            Outline(rect, text, style, color.a, Mathf.Max(1.5f, 2f * scale));
+            style.normal.textColor = color;
+            GUI.Label(rect, text, style);
+        }
+
+        private void Outline(Rect rect, string text, GUIStyle style, float alpha, float width)
+        {
+            _outlineStyle.font = style.font;
+            _outlineStyle.fontSize = style.fontSize;
+            _outlineStyle.fontStyle = style.fontStyle;
+            _outlineStyle.alignment = style.alignment;
+            _outlineStyle.normal.textColor = new Color(0.02f, 0.02f, 0.05f, 0.75f * alpha);
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i * Mathf.PI * 0.25f;
+                var offset = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * width;
+                GUI.Label(new Rect(rect.x + offset.x, rect.y + offset.y, rect.width, rect.height), text, _outlineStyle);
+            }
+            // Мягкая тень вниз-вправо
+            _outlineStyle.normal.textColor = new Color(0f, 0f, 0f, 0.5f * alpha);
+            GUI.Label(new Rect(rect.x + width * 1.5f, rect.y + width * 2f, rect.width, rect.height), text, _outlineStyle);
         }
 
         private void GlowBar(Rect line, float alpha, float scale)
@@ -317,12 +345,13 @@ namespace Adilet
             }
 
             _titleStyle = Make(96, FontStyle.Normal, _font);
-            _taglineStyle = Make(26, FontStyle.Italic, _font);
-            _itemStyle = Make(34, FontStyle.Normal, _font);
-            _statStyle = Make(26, FontStyle.Normal, _font);
-            _statValueStyle = Make(30, FontStyle.Bold, _font);
+            _taglineStyle = Make(30, FontStyle.Italic, _font);
+            _itemStyle = Make(36, FontStyle.Normal, _font);
+            _statStyle = Make(30, FontStyle.Normal, _font);
+            _statValueStyle = Make(34, FontStyle.Bold, _font);
             _glowStyle = Make(34, FontStyle.Normal, _font);
-            _footerStyle = Make(18, FontStyle.Italic, _font);
+            _footerStyle = Make(22, FontStyle.Italic, _font);
+            _outlineStyle = Make(30, FontStyle.Normal, _font);
         }
 
         private static Texture2D CreateShade()
@@ -337,7 +366,9 @@ namespace Adilet
             for (int x = 0; x < width; x++)
             {
                 float k = x / (width - 1f);
-                texture.SetPixel(x, 0, new Color(0.03f, 0.03f, 0.06f, Mathf.Lerp(0.7f, 0f, Mathf.SmoothStep(0f, 1f, k))));
+                // Плотно до ~45 % ширины экрана, дальше мягко исчезает
+                float fade = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.55f, 1f, k));
+                texture.SetPixel(x, 0, new Color(0.02f, 0.02f, 0.045f, Mathf.Lerp(0.88f, 0f, fade)));
             }
             texture.Apply();
             return texture;
