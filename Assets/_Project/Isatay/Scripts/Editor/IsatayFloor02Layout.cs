@@ -66,6 +66,7 @@ namespace Isatay.EditorTools
         {
             var root = new GameObject("Platforms").transform;
             var checkpoints = new Transform[Pads.Length];
+            LoadRuins(m);
 
             for (int i = 0; i < Pads.Length; i++)
             {
@@ -175,41 +176,23 @@ namespace Isatay.EditorTools
                     CreateBlock(PrimitiveType.Cylinder, "Inlay", root, new Vector3(0f, 0.005f, 0f), new Vector3(13f, 0.005f, 13f), m.FloorDark, false);
                     CreateBlock(PrimitiveType.Cylinder, "InlayCenter", root, new Vector3(0f, 0.01f, 0f), new Vector3(10.5f, 0.005f, 10.5f), m.Floor, false);
                     RuneRing(root, 5.9f, 16, 1f, m);
+                    RuinsCenter(root, pad);
                     break;
 
                 case Decor.StoneCircle:
-                    // Круг стоячих камней вокруг светящейся руны
-                    for (int i = 0; i < 6; i++)
-                    {
-                        float angle = (i * 60f + 30f) * Mathf.Deg2Rad;
-                        float h = 2.4f + (i % 3) * 0.6f;
-                        var stone = CreateBlock(PrimitiveType.Cube, "Stone_" + i, root, Dir(angle) * (r - 1.8f) + Vector3.up * (h * 0.5f),
-                            new Vector3(0.9f, h, 0.7f), m.Pillar, true);
-                        stone.transform.localRotation = Quaternion.Euler(0f, angle * Mathf.Rad2Deg, i % 2 == 0 ? 3f : -4f);
-                    }
+                    // Круг колонн вокруг светящейся руны
+                    RuinsStoneCircle(root, pad);
                     RuneRing(root, 2.2f, 8, 0.7f, m);
                     break;
 
                 case Decor.Obelisk:
-                    // Смотровая точка — самая высокая платформа: тёмный обелиск со светящейся гранью
-                    CreateBlock(PrimitiveType.Cube, "Obelisk", root, new Vector3(0f, 3.5f, 0f), new Vector3(1.2f, 7f, 1.2f), m.Accent, true);
-                    CreateBlock(PrimitiveType.Cube, "ObeliskGlow", root, new Vector3(0f, 3.5f, -0.62f), new Vector3(0.18f, 5.5f, 0.05f), m.Glow, false);
-                    var tip = CreateBlock(PrimitiveType.Cube, "Tip", root, new Vector3(0f, 8f, 0f), Vector3.one * 0.6f, m.Lantern, false);
-                    tip.transform.localRotation = Quaternion.Euler(45f, 0f, 45f);
-                    AddFloating(tip, 0.2f, 0.8f, new Vector3(0f, 40f, 0f));
+                    // Смотровая точка — самая высокая платформа: обелиск, над ним парит огонёк
+                    RuinsObelisk(root, pad, m);
                     break;
 
                 case Decor.Crystal:
-                    // Пьедестал и парящий кристалл
-                    CreateBlock(PrimitiveType.Cube, "Pedestal", root, new Vector3(0f, 0.5f, 0f), new Vector3(1.6f, 1f, 1.6f), m.FloorDark, true);
-                    CreateBlock(PrimitiveType.Cube, "PedestalTop", root, new Vector3(0f, 1.05f, 0f), new Vector3(1.9f, 0.1f, 1.9f), m.Pillar, false);
-                    var pivot = new GameObject("CrystalPivot");
-                    pivot.transform.SetParent(root, false);
-                    pivot.transform.localPosition = new Vector3(0f, 2.4f, 0f);
-                    var crystal = CreateBlock(PrimitiveType.Cube, "Crystal", pivot.transform, Vector3.zero, new Vector3(0.6f, 1f, 0.6f), m.Crystal, false);
-                    crystal.transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
-                    AddFloating(pivot, 0.15f, 1.1f, new Vector3(0f, 50f, 0f));
-                    RuneRing(root, 2.6f, 10, 0.6f, m);
+                    // Зиккурат и парящий кристалл
+                    RuinsCrystal(root, pad, m);
                     break;
 
                 case Decor.Fork:
@@ -228,43 +211,20 @@ namespace Isatay.EditorTools
                     // Логово Инкубатора: кольцо низких колонн с фонарями (паук — IsatayFloor02Spider.cs)
                     CreateBlock(PrimitiveType.Cylinder, "Inlay", root, new Vector3(0f, 0.005f, 0f), new Vector3(r * 1.3f, 0.005f, r * 1.3f), m.FloorDark, false);
                     RuneRing(root, r * 0.55f, 12, 0.8f, m);
-                    for (int i = 0; i < 8; i++)
-                    {
-                        float angle = (i * 45f + 22.5f) * Mathf.Deg2Rad;
-                        if (Mathf.Abs(Mathf.DeltaAngle(i * 45f + 22.5f, 0f)) < 30f)
-                            continue; // проход с моста свободен
-                        var pos = Dir(angle) * (r - 1.2f);
-                        CreateBlock(PrimitiveType.Cube, "Post_" + i, root, pos + Vector3.up * 0.9f, new Vector3(0.7f, 1.8f, 0.7f), m.Pillar, true);
-                        CreateBlock(PrimitiveType.Cube, "Lamp_" + i, root, pos + Vector3.up * 2.05f, Vector3.one * 0.35f, m.Lantern, false);
-                    }
+                    RuinsArena(root, pad, m);
                     break;
 
                 case Decor.Monolith:
-                    // Наклонённый монолит со светящейся трещиной
-                    var mono = CreateBlock(PrimitiveType.Cube, "Monolith", root, new Vector3(-1f, 2.6f, -1f), new Vector3(2.2f, 5.6f, 0.9f), m.Chunk, true);
-                    mono.transform.localRotation = Quaternion.Euler(6f, 35f, -7f);
-                    var crack = CreateBlock(PrimitiveType.Cube, "Crack", mono.transform, new Vector3(0f, 0f, 0.52f), new Vector3(0.08f, 0.8f, 0.05f), m.Glow, false);
-                    crack.transform.localRotation = Quaternion.Euler(0f, 0f, 8f);
-                    CreateBlock(PrimitiveType.Cube, "Rubble_A", root, new Vector3(1.8f, 0.3f, 0.8f), new Vector3(0.9f, 0.6f, 0.7f), m.Chunk, true)
-                        .transform.localRotation = Quaternion.Euler(0f, 20f, 8f);
-                    CreateBlock(PrimitiveType.Cube, "Rubble_B", root, new Vector3(0.6f, 0.2f, 2.2f), new Vector3(0.6f, 0.4f, 0.5f), m.Chunk, true)
-                        .transform.localRotation = Quaternion.Euler(0f, -15f, 0f);
+                    // Опрокинутое кольцо-врата со светящейся трещиной
+                    RuinsMonolith(root, pad, m);
                     break;
 
                 case Decor.Puzzle:
                     break; // доску строит BuildChessBoard (IsatayFloor02Chess.cs)
 
                 case Decor.Ruins:
-                    // Обломки колонн и упавшая колонна
-                    float[] heights = { 3.2f, 1.6f, 2.4f };
-                    for (int i = 0; i < 3; i++)
-                    {
-                        float angle = (200f + i * 70f) * Mathf.Deg2Rad;
-                        CreateBlock(PrimitiveType.Cube, "Stump_" + i, root, Dir(angle) * (r - 2f) + Vector3.up * (heights[i] * 0.5f),
-                            new Vector3(1.1f, heights[i], 1.1f), m.Pillar, true);
-                    }
-                    var fallen = CreateBlock(PrimitiveType.Cube, "Fallen", root, new Vector3(1.2f, 0.5f, -1.5f), new Vector3(1f, 1f, 4.2f), m.Pillar, true);
-                    fallen.transform.localRotation = Quaternion.Euler(0f, 62f, 4f);
+                    // Колонна, обломки, упавшая капитель
+                    RuinsSouthEast(root, pad);
                     break;
             }
         }

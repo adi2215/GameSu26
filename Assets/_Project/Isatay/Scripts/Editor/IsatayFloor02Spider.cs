@@ -126,6 +126,9 @@ namespace Isatay.EditorTools
             SetObject(brood, "template", spiderling);
             SetObject(brood, "tetherMaterial", sm.Tether);
 
+            // Здоровье — три части-«сохранения»: после гибели героини паук восстанавливается лишь до начала текущей
+            boss.gameObject.AddComponent<BossCheckpoints>();
+
             boss.gameObject.SetActive(false); // спустится сверху на нити
             return boss;
         }
@@ -206,7 +209,7 @@ namespace Isatay.EditorTools
 
             var health = root.AddComponent<Health>();
             SetEnum(health, "team", (int)Team.Enemy);
-            SetFloat(health, "maxHealth", 100f);
+            SetFloat(health, "maxHealth", 150f);
 
             // Корпус: его поднимает и наклоняет SpiderLegs по высоте ступней
             var body = new GameObject("Body").transform;
