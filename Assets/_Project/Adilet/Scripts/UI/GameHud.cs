@@ -134,6 +134,11 @@ namespace Adilet
         /// <summary>Сейчас киношные полосы (катсцена или диалог) — игровой HUD прячется.</summary>
         public static bool LetterboxOn => _instance != null && _instance._letterbox > 0.02f;
 
+        /// <summary>Высота нижней киношной полосы в пикселях сейчас (окно реплик поднимается над ней).</summary>
+        public static float LetterboxBar => _instance == null || _instance._letterbox <= 0.001f
+            ? 0f
+            : Screen.height * 0.11f * Mathf.SmoothStep(0f, 1f, _instance._letterbox);
+
         public static void ShowTitle(string title, string subtitle, float duration)
         {
             if (_instance == null)

@@ -96,78 +96,12 @@ namespace Adilet.EditorTools
                       "1 — охота, 2 — линия, 3 — великий крест, 4 — сферы, R — бой заново, K — победить.");
         }
 
-        /// <summary>Круглая парящая платформа: пол, ступень, светящиеся круги, крест-инкрустация, колонны, бортик, обломки вокруг.</summary>
+        /// <summary>Круглая парящая платформа прото-сцены в центре мира и обломки вокруг.</summary>
         private static void BuildProtoPlatform(WhiteMaterials w, System.Random rng)
         {
             var root = new GameObject("ProtoPlatform").transform;
             float r = ProtoPlatformRadius;
-
-            // Пол (верх — y = 0) и ступень пониже по краю
-            var floor = CreateBlock(PrimitiveType.Cylinder, "Floor", root, new Vector3(0f, -0.5f, 0f), new Vector3(r * 2f, 0.5f, r * 2f), w.Floor, false);
-            floor.AddComponent<MeshCollider>().sharedMesh = floor.GetComponent<MeshFilter>().sharedMesh;
-            CreateBlock(PrimitiveType.Cylinder, "Ledge", root, new Vector3(0f, -0.95f, 0f), new Vector3(r * 2f + 3f, 0.6f, r * 2f + 3f), w.FloorDark, false);
-            // Основание уходит вниз конусом из глыб
-            CreateBlock(PrimitiveType.Cylinder, "Base", root, new Vector3(0f, -5f, 0f), new Vector3(r * 1.6f, 3.5f, r * 1.6f), w.Chunk, false);
-            CreateBlock(PrimitiveType.Cylinder, "BaseLow", root, new Vector3(0f, -11f, 0f), new Vector3(r * 0.9f, 3f, r * 0.9f), w.Chunk, false);
-            for (int i = 0; i < 14; i++)
-            {
-                float angle = Range(rng, 0f, Mathf.PI * 2f);
-                Vector3 position = Dir(angle) * Range(rng, 4f, r * 0.8f) + Vector3.up * Range(rng, -20f, -9f);
-                CreateWhiteChunk(root, "Under_" + i, position, Range(rng, 2f, 6f), w, rng);
-            }
-
-            // Светящиеся круги из штрихов (радиусы 8 и 15) и лучи от центра
-            foreach (var (radius, count) in new[] { (8f, 20), (15f, 32) })
-            {
-                for (int i = 0; i < count; i++)
-                {
-                    float angle = i * Mathf.PI * 2f / count;
-                    var dash = CreateBlock(PrimitiveType.Cube, "Ring_" + radius + "_" + i, root, Dir(angle) * radius + Vector3.up * 0.04f,
-                        new Vector3(0.12f, 0.08f, radius * 0.11f), w.Glow, false);
-                    dash.transform.rotation = Quaternion.Euler(0f, angle * Mathf.Rad2Deg + 90f, 0f);
-                }
-            }
-            for (int i = 0; i < 8; i++)
-            {
-                float angle = (i + 0.5f) * Mathf.PI * 2f / 8f;
-                var ray = CreateBlock(PrimitiveType.Cube, "Ray_" + i, root, Dir(angle) * 18.5f + Vector3.up * 0.04f,
-                    new Vector3(0.12f, 0.08f, 4f), w.Glow, false);
-                ray.transform.rotation = Quaternion.Euler(0f, angle * Mathf.Rad2Deg, 0f);
-            }
-            // Крест-инкрустация в центре (под Серафимом)
-            CreateBlock(PrimitiveType.Cube, "SigilCross_A", root, new Vector3(0f, 0.04f, 0f), new Vector3(0.2f, 0.08f, 11f), w.Glow, false);
-            CreateBlock(PrimitiveType.Cube, "SigilCross_B", root, new Vector3(0f, 0.04f, 0f), new Vector3(11f, 0.08f, 0.2f), w.Glow, false);
-
-            // По краю — обломанные колонны с огоньками (кит руин Исатая; без него — простые столбы)
-            bool kit = LoadRuinsKit(w);
-            for (int i = 0; i < 10; i++)
-            {
-                float angle = (i + 0.5f) * Mathf.PI * 2f / 10f;
-                // Вход с юга (там стоит героиня) свободен
-                if (Mathf.Abs(Mathf.DeltaAngle(angle * Mathf.Rad2Deg, 180f)) < 25f)
-                    continue;
-                Vector3 position = Dir(angle) * (r - 1.3f);
-                bool whole = i % 3 == 0;
-                if (kit)
-                    Ruin(whole ? "Column" : "ColumnBroken", root, position, angle * Mathf.Rad2Deg + 90f, whole ? 0.75f : 0.8f);
-                else
-                    CreateBlock(PrimitiveType.Cube, "Pillar_" + i, root, position + Vector3.up * 1.5f, new Vector3(1.2f, 3f, 1.2f), w.Pillar, true);
-                var lamp = CreateBlock(PrimitiveType.Cube, "Lamp_" + i, root, position + Vector3.up * (whole ? 4.6f : 2.6f),
-                    Vector3.one * 0.35f, w.Lantern, false);
-                lamp.transform.rotation = Quaternion.Euler(45f, 0f, 45f);
-            }
-
-            // Невидимый бортик: с платформы не упасть
-            const int segments = 48;
-            for (int i = 0; i < segments; i++)
-            {
-                float angle = i * Mathf.PI * 2f / segments;
-                var segment = new GameObject("Wall_" + i);
-                segment.transform.SetParent(root, false);
-                segment.transform.localPosition = Dir(angle) * (r + 0.3f) + Vector3.up * 2f;
-                segment.transform.localRotation = Quaternion.Euler(0f, angle * Mathf.Rad2Deg, 0f);
-                segment.AddComponent<BoxCollider>().size = new Vector3(3.2f, 4f, 0.6f);
-            }
+            BuildRoundArena(root, r, w, rng, LoadRuinsKit(w), 0f);
 
             // Вокруг — парящие глыбы и белые кольца в глубине
             var sky = new GameObject("ProtoSky").transform;
@@ -181,6 +115,80 @@ namespace Adilet.EditorTools
                 new Vector3(4f, 1.2f, 2f), new Vector3(0f, 2f, 0f), w, rng);
             CreateWhiteRing(sky, "HaloRingHigh", new Vector3(0f, 34f, 0f), 60f, new Vector3(-10f, 0f, 6f), 64,
                 new Vector3(5f, 1.4f, 2.5f), new Vector3(0f, -1.2f, 0f), w, rng);
+        }
+        /// <summary>
+        /// Круглая парящая арена Серафима (прото-сцена и этаж 3): root стоит в центре, верх пола — на его высоте.
+        /// Пол радиусом r, ступень по краю, основание из глыб, светящиеся круги на 8 и 15 м, лучи, крест-инкрустация в центре,
+        /// обломанные колонны с огоньками по краю (вход с юга свободен), невидимый бортик (entryHalfAngle > 0 — проход с юга).
+        /// </summary>
+        private static void BuildRoundArena(Transform root, float r, WhiteMaterials w, System.Random rng, bool kit, float entryHalfAngle)
+        {
+            // Пол (верх — у root) и ступень пониже по краю
+            var floor = CreateBlock(PrimitiveType.Cylinder, "Floor", root, new Vector3(0f, -0.5f, 0f), new Vector3(r * 2f, 0.5f, r * 2f), w.Floor, false);
+            floor.AddComponent<MeshCollider>().sharedMesh = floor.GetComponent<MeshFilter>().sharedMesh;
+            CreateBlock(PrimitiveType.Cylinder, "Ledge", root, new Vector3(0f, -0.95f, 0f), new Vector3(r * 2f + 3f, 0.6f, r * 2f + 3f), w.FloorDark, false);
+            // Основание уходит вниз конусом из глыб
+            CreateBlock(PrimitiveType.Cylinder, "Base", root, new Vector3(0f, -5f, 0f), new Vector3(r * 1.6f, 3.5f, r * 1.6f), w.Chunk, false);
+            CreateBlock(PrimitiveType.Cylinder, "BaseLow", root, new Vector3(0f, -11f, 0f), new Vector3(r * 0.9f, 3f, r * 0.9f), w.Chunk, false);
+            for (int i = 0; i < 14; i++)
+            {
+                float angle = Range(rng, 0f, Mathf.PI * 2f);
+                Vector3 local = Dir(angle) * Range(rng, 4f, r * 0.8f) + Vector3.up * Range(rng, -20f, -9f);
+                CreateWhiteChunk(root, "Under_" + i, root.TransformPoint(local), Range(rng, 2f, 6f), w, rng);
+            }
+
+            // Светящиеся круги из штрихов (радиусы 8 и 15) и лучи от центра
+            foreach (var (radius, count) in new[] { (8f, 20), (15f, 32) })
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    float angle = i * Mathf.PI * 2f / count;
+                    var dash = CreateBlock(PrimitiveType.Cube, "Ring_" + radius + "_" + i, root, Dir(angle) * radius + Vector3.up * 0.04f,
+                        new Vector3(0.12f, 0.08f, radius * 0.11f), w.Glow, false);
+                    dash.transform.localRotation = Quaternion.Euler(0f, angle * Mathf.Rad2Deg + 90f, 0f);
+                }
+            }
+            for (int i = 0; i < 8; i++)
+            {
+                float angle = (i + 0.5f) * Mathf.PI * 2f / 8f;
+                var ray = CreateBlock(PrimitiveType.Cube, "Ray_" + i, root, Dir(angle) * (r - 3.5f) + Vector3.up * 0.04f,
+                    new Vector3(0.12f, 0.08f, 4f), w.Glow, false);
+                ray.transform.localRotation = Quaternion.Euler(0f, angle * Mathf.Rad2Deg, 0f);
+            }
+            // Крест-инкрустация в центре (под Серафимом)
+            CreateBlock(PrimitiveType.Cube, "SigilCross_A", root, new Vector3(0f, 0.04f, 0f), new Vector3(0.2f, 0.08f, 11f), w.Glow, false);
+            CreateBlock(PrimitiveType.Cube, "SigilCross_B", root, new Vector3(0f, 0.04f, 0f), new Vector3(11f, 0.08f, 0.2f), w.Glow, false);
+
+            // По краю — обломанные колонны с огоньками (кит руин Исатая; без него — простые столбы); вход с юга свободен
+            for (int i = 0; i < 10; i++)
+            {
+                float angle = (i + 0.5f) * Mathf.PI * 2f / 10f;
+                if (Mathf.Abs(Mathf.DeltaAngle(angle * Mathf.Rad2Deg, 180f)) < 25f)
+                    continue;
+                Vector3 local = Dir(angle) * (r - 1.3f);
+                bool whole = i % 3 == 0;
+                if (kit)
+                    Ruin(whole ? "Column" : "ColumnBroken", root, root.TransformPoint(local), angle * Mathf.Rad2Deg + 90f, whole ? 0.75f : 0.8f);
+                else
+                    CreateBlock(PrimitiveType.Cube, "Pillar_" + i, root, local + Vector3.up * 1.5f, new Vector3(1.2f, 3f, 1.2f), w.Pillar, true);
+                var lamp = CreateBlock(PrimitiveType.Cube, "Lamp_" + i, root, local + Vector3.up * (whole ? 4.6f : 2.6f),
+                    Vector3.one * 0.35f, w.Lantern, false);
+                lamp.transform.localRotation = Quaternion.Euler(45f, 0f, 45f);
+            }
+
+            // Невидимый бортик: с платформы не упасть (кроме прохода с юга)
+            const int segments = 48;
+            for (int i = 0; i < segments; i++)
+            {
+                float angle = i * Mathf.PI * 2f / segments;
+                if (entryHalfAngle > 0f && Mathf.Abs(Mathf.DeltaAngle(angle * Mathf.Rad2Deg, 180f)) < entryHalfAngle)
+                    continue;
+                var segment = new GameObject("Wall_" + i);
+                segment.transform.SetParent(root, false);
+                segment.transform.localPosition = Dir(angle) * (r + 0.3f) + Vector3.up * 2f;
+                segment.transform.localRotation = Quaternion.Euler(0f, angle * Mathf.Rad2Deg, 0f);
+                segment.AddComponent<BoxCollider>().size = new Vector3(3.2f, 4f, 0.6f);
+            }
         }
     }
 }
