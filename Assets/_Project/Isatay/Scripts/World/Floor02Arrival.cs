@@ -26,6 +26,9 @@ namespace Isatay
         [SerializeField] private float titleDuration = 4f;
         [SerializeField] private float fadeInDuration = 1.8f;
         [SerializeField] private string arrivalHint = "Второй этаж Башни";
+        [Tooltip("Реплика Велы в мини-окошке после прибытия (как на этаже 1).")]
+        [SerializeField] private string arrivalLine = "Второй этаж… Мосты расходятся во все стороны. С чего начать?";
+        [SerializeField] private float arrivalLineDelay = 1.2f;
 
         private IEnumerator Start()
         {
@@ -64,6 +67,12 @@ namespace Isatay
             if (player != null)
                 player.InputEnabled = true;
             GameHud.ShowHint(arrivalHint, 5f);
+
+            if (!string.IsNullOrEmpty(arrivalLine))
+            {
+                yield return new WaitForSeconds(arrivalLineDelay);
+                HeroPortrait.Say(arrivalLine);
+            }
         }
 
         private IEnumerator ClosePortal()

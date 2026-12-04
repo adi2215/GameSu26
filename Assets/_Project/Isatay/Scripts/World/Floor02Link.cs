@@ -17,7 +17,7 @@ namespace Isatay
     {
         public const string ScenePath = "Assets/_Project/Isatay/Scenes/Isatay_Floor02.unity";
         public const string SceneName = "Isatay_Floor02";
-        public const string Subtitle = "Платформа над бездной";
+        public const string Subtitle = "Развилки над бездной";
         private const string Floor01SceneName = "Adilet_Floor01";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
