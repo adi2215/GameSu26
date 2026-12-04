@@ -8,8 +8,9 @@ namespace Adilet
     /// Пролог: из белого проявляется общий план — башня вдалеке.
     /// Если задано главное меню — камера медленно «дышит» на общем плане (башня справа от меню),
     /// пока игрок не нажмёт «Играть». Затем камера плывёт к башне, заголовок, белый переход,
-    /// и игрок оказывается у подножия башни. Там героиня говорит первую реплику в мини-окошке (HeroPortrait),
-    /// после неё — подсказка, куда идти.
+    /// и героиня сама выбегает по мосту к подножию башни (камера низко сзади, потом поднимается в игровую),
+    /// останавливается и говорит первую реплику в мини-окошке (HeroPortrait). Дальше управление у игрока,
+    /// а призрак-проводник (GhostGuide) показывает клавиши; если его нет — просто подсказка, куда идти.
     /// Space / Esc / Enter — пропустить общий план (не меню).
     /// </summary>
     public class IntroDirector : MonoBehaviour
@@ -28,6 +29,10 @@ namespace Adilet
 
         [Header("Прибытие")]
         [SerializeField] private Transform arrivalPoint;
+        [Tooltip("Героиня сама выбегает к точке прибытия с этого расстояния (м) по её направлению. 0 — сразу на месте.")]
+        [SerializeField] private float runInDistance = 20f;
+        [Tooltip("Скорость выбега (доля скорости бега).")]
+        [SerializeField, Range(0.3f, 1f)] private float runInSpeed = 0.8f;
         [SerializeField] private float gameplayFogDensity = 0.007f;
 
         [Header("Тексты")]
@@ -42,7 +47,7 @@ namespace Adilet
         [SerializeField] private string arrivalHint = "Подойди к Хранителю у врат";
         [Tooltip("Реплика героини в мини-окошке после прибытия. Пусто — без реплики.")]
         [SerializeField] private string arrivalLine = "Вот я и добралась до Башни…";
-        [Tooltip("Через сколько секунд после прибытия (белая вспышка гаснет ~1.6 с).")]
+        [Tooltip("Не раньше, чем через столько секунд после начала прибытия (белая вспышка гаснет ~1.6 с) и после выбега.")]
         [SerializeField] private float arrivalLineDelay = 1.8f;
 
         [Tooltip("Выключи, чтобы сразу начинать у башни (удобно при разработке).")]
@@ -140,32 +145,85 @@ namespace Adilet
 
         private void Arrive()
         {
-            if (arrivalPoint != null)
-                player.Teleport(arrivalPoint.position, arrivalPoint.rotation);
+            Vector3 point = arrivalPoint != null ? arrivalPoint.position : player.transform.position;
+            Quaternion rotation = arrivalPoint != null ? arrivalPoint.rotation : player.transform.rotation;
+            Vector3 forward = rotation * Vector3.forward;
+            forward.y = 0f;
+            forward = forward.sqrMagnitude > 0.001f ? forward.normalized : Vector3.forward;
+
+            // Выбег начинается дальше по мосту
+            player.Teleport(point - forward * Mathf.Max(0f, runInDistance), rotation);
+            player.InputEnabled = false;
 
             gameplayCamera.enabled = true;
             gameplayCamera.SetTarget(player.transform);
             gameplayCamera.SnapToTarget();
 
             GameHud.SetLetterbox(false);
-            player.InputEnabled = true;
-            StartCoroutine(ArrivalLineThenHint());
+            StartCoroutine(RunInThenTalk(point, forward));
         }
 
-        /// <summary>Героиня говорит реплику в мини-окошке; когда она напечатана — подсказка, куда идти.</summary>
-        private IEnumerator ArrivalLineThenHint()
+        /// <summary>
+        /// Героиня сама выбегает к точке прибытия (камера низко сзади-сбоку, потом поднимается в игровую),
+        /// останавливается, говорит реплику; дальше — управление и проводник.
+        /// </summary>
+        private IEnumerator RunInThenTalk(Vector3 point, Vector3 forward)
         {
+            float started = Time.unscaledTime;
+
+            if (runInDistance > 0.5f)
+            {
+                float yaw = Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
+                int shot = TopDownCamera.CutToShot(pitch: 14f, distance: 9f, yaw: yaw + 32f, yawDrift: -6f,
+                    focusOffset: Vector3.up * 0.9f, sharpness: 1.6f);
+
+                float timeout = runInDistance / 3f + 3f;
+                float time = 0f;
+                bool cameraRising = false;
+                while (time < timeout)
+                {
+                    time += Time.deltaTime;
+                    Vector3 to = point - player.transform.position;
+                    to.y = 0f;
+                    float left = Vector3.Dot(to, forward);
+                    if (left <= 0.25f)
+                        break;
+
+                    // К концу притормаживает; камера заранее поднимается в игровую
+                    float speed = Mathf.Lerp(0.3f, runInSpeed, Mathf.Clamp01(left / 3f));
+                    player.ScriptedMove = to.normalized * speed;
+                    if (!cameraRising && left < runInDistance * 0.45f)
+                    {
+                        cameraRising = true;
+                        TopDownCamera.ClearShot(1.3f, shot);
+                    }
+                    yield return null;
+                }
+
+                player.ScriptedMove = null;
+                if (!cameraRising)
+                    TopDownCamera.ClearShot(1.3f, shot);
+                ImpactVfx.Dust(player.transform.position, 0.8f, 6);
+            }
+
+            player.InputEnabled = true;
+
+            // Реплика героини: не раньше arrivalLineDelay от начала и чуть после остановки
             if (!string.IsNullOrEmpty(arrivalLine) && HeroPortrait.Exists)
             {
-                yield return new WaitForSecondsRealtime(arrivalLineDelay);
+                float wait = Mathf.Max(0.4f, arrivalLineDelay - (Time.unscaledTime - started));
+                yield return new WaitForSecondsRealtime(wait);
                 HeroPortrait.Say(arrivalLine);
                 yield return null;
                 while (HeroPortrait.IsTyping)
                     yield return null;
-                yield return new WaitForSecondsRealtime(1.2f);
+                yield return new WaitForSecondsRealtime(0.8f);
             }
 
-            if (!string.IsNullOrEmpty(arrivalHint))
+            // Призрак-проводник покажет клавиши; без него — просто подсказка
+            if (GhostGuide.Exists)
+                GhostGuide.Begin();
+            else if (!string.IsNullOrEmpty(arrivalHint))
                 GameHud.ShowHint(arrivalHint, 6f);
         }
     }

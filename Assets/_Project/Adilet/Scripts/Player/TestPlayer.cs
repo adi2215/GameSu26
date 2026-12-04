@@ -125,6 +125,12 @@ namespace Adilet
         /// <summary>Можно ли управлять игроком (выключается в диалогах и катсценах).</summary>
         public bool InputEnabled { get; set; } = true;
 
+        /// <summary>
+        /// Сценарное движение (катсцены, выбег к Башне): направление по земле, длина = доля скорости бега (до 1).
+        /// Работает и при выключенном управлении. null — обычное управление.
+        /// </summary>
+        public Vector3? ScriptedMove { get; set; }
+
         private CharacterController _controller;
         private Health _health;
         private Camera _camera;
@@ -307,6 +313,12 @@ namespace Adilet
             }
 
             Vector3 wish = control ? GetWishDirection() : Vector3.zero;
+            if (ScriptedMove.HasValue)
+            {
+                Vector3 scripted = ScriptedMove.Value;
+                scripted.y = 0f;
+                wish = Vector3.ClampMagnitude(scripted, 1f);
+            }
             Vector3 targetVelocity = Vector3.zero;
 
             switch (_state)

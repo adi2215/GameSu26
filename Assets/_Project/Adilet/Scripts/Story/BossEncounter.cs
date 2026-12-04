@@ -6,7 +6,9 @@ namespace Adilet
     /// <summary>
     /// Появление босса: игрок входит в зону → ворота за спиной закрываются, всё дрожит,
     /// на полу растёт тень, босс падает сверху. Приземление — максимум эффектов
-    /// (радиальный блюр, сплит, моушн-блюр, линза, вспышка), заголовок с именем, бой.
+    /// (радиальный блюр, сплит, моушн-блюр, линза, вспышка). Затем представление в духе Persona: камера резкими
+    /// склейками под вспышку показывает босса с разных ракурсов (низко спереди — рёв, сбоку — плашка с именем,
+    /// из-за спины героини), потом плавно возвращается к героине — и бой.
     /// После победы: камера держит в кадре героя и босса, пока длится сцена смерти
     /// (у слизня — взрыв и ядро), затем заголовок, дальние ворота открываются, лифт просыпается.
     /// </summary>
@@ -28,6 +30,8 @@ namespace Adilet
         [SerializeField] private float dropHeight = 45f;
         [SerializeField] private float dropDuration = 0.9f;
         [SerializeField] private Color impactColor = new(0.6f, 0.95f, 1f);
+        [Tooltip("Представление босса с разных ракурсов (как в Persona). Выключи — короткий заголовок, как раньше.")]
+        [SerializeField] private bool showcase = true;
 
         [Header("Победа")]
         [SerializeField] private string victoryTitle = "ЭТАЖ ПРОЙДЕН";
@@ -148,12 +152,19 @@ namespace Adilet
             if (away.magnitude < 12f && away.sqrMagnitude > 0.01f)
                 player.Launch(away.normalized * 10f + Vector3.up * 6f, 0.3f);
 
-            yield return new WaitForSeconds(0.7f);
-            GameHud.ShowTitle(bossTitle, bossSubtitle, 3.5f);
-            if (slime != null)
-                slime.Roar();
-
-            yield return new WaitForSeconds(2.2f);
+            if (showcase)
+            {
+                yield return new WaitForSeconds(0.5f);
+                yield return Showcase(landing, slime);
+            }
+            else
+            {
+                yield return new WaitForSeconds(0.7f);
+                GameHud.ShowTitle(bossTitle, bossSubtitle, 3.5f);
+                if (slime != null)
+                    slime.Roar();
+                yield return new WaitForSeconds(2.2f);
+            }
             GameHud.SetLetterbox(false);
             player.InputEnabled = true;
 
@@ -166,6 +177,75 @@ namespace Adilet
             {
                 boss.StartFight();
             }
+        }
+
+        /// <summary>Представление босса: три плана со склейками под вспышку, плашка с именем, возврат к героине.</summary>
+        private IEnumerator Showcase(Vector3 landing, SlimeController slime)
+        {
+            // Камера смотрит на босса со стороны героини
+            Vector3 toPlayer = player.transform.position - landing;
+            toPlayer.y = 0f;
+            if (toPlayer.sqrMagnitude < 0.01f)
+                toPlayer = boss.transform.forward;
+            toPlayer.Normalize();
+            float faceYaw = Mathf.Atan2(-toPlayer.x, -toPlayer.z) * Mathf.Rad2Deg;
+
+            var bossFocus = new GameObject("Showcase_Boss").transform;
+            var middleFocus = new GameObject("Showcase_Middle").transform;
+            UpdateFocus(bossFocus, middleFocus);
+
+            // 1. Низко спереди, близко — рёв
+            Cut();
+            TopDownCamera.CutToShot(pitch: 4f, distance: 9.5f, yaw: faceYaw + 20f, yawDrift: -8f, fov: 40f,
+                focus: bossFocus, focusOffset: Vector3.up * 2.8f, sharpness: 1.2f);
+            if (slime != null)
+                slime.Roar();
+            yield return Hold(1.3f, bossFocus, middleFocus);
+
+            // 2. Сбоку, медленный облёт — плашка с именем
+            Cut();
+            TopDownCamera.CutToShot(pitch: 15f, distance: 15f, yaw: faceYaw + 100f, yawDrift: 10f, fov: 46f,
+                focus: bossFocus, focusOffset: Vector3.up * 2.2f, sharpness: 1.2f);
+            GameHud.ShowBossCard(bossTitle, bossSubtitle, 2.9f);
+            yield return Hold(1.7f, bossFocus, middleFocus);
+
+            // 3. Из-за спины героини — на босса
+            Cut();
+            Vector3 between = boss.transform.position - player.transform.position;
+            between.y = 0f;
+            TopDownCamera.CutToShot(pitch: 22f, distance: between.magnitude * 0.5f + 10f, yaw: faceYaw - 14f, yawDrift: 4f,
+                fov: 50f, focus: middleFocus, focusOffset: Vector3.up * 1.6f, sharpness: 1.2f);
+            yield return Hold(1.4f, bossFocus, middleFocus);
+
+            // Плавно назад к героине
+            TopDownCamera.ClearShot(2.2f);
+            yield return new WaitForSecondsRealtime(0.6f);
+            Destroy(bossFocus.gameObject);
+            Destroy(middleFocus.gameObject);
+        }
+
+        private IEnumerator Hold(float seconds, Transform bossFocus, Transform middleFocus)
+        {
+            float time = 0f;
+            while (time < seconds)
+            {
+                time += Time.unscaledDeltaTime;
+                UpdateFocus(bossFocus, middleFocus);
+                yield return null;
+            }
+        }
+
+        private void UpdateFocus(Transform bossFocus, Transform middleFocus)
+        {
+            bossFocus.position = boss.transform.position;
+            middleFocus.position = Vector3.Lerp(player.transform.position, boss.transform.position, 0.5f);
+        }
+
+        /// <summary>Склейка: короткая вспышка со сплитом прячет смену плана.</summary>
+        private static void Cut()
+        {
+            ScreenFx.Pulse(split: 14f, chromatic: 1f, white: 0.6f, duration: 0.2f);
+            TopDownCamera.Shake(0.15f);
         }
 
         private void OnVictory()

@@ -25,6 +25,9 @@ namespace Adilet
         [SerializeField] private float autoStartDelay = 1.5f;
         [SerializeField] private bool autoResetOnPlayerDeath = true;
         [SerializeField] private float resetDelay = 3f;
+        [Tooltip("Героиня погибла — босс возвращается на место, но его здоровье (и фаза) не восстанавливается. " +
+                 "R (отладка) всё равно сбрасывает полностью.")]
+        [SerializeField] private bool keepBossHealthOnPlayerDeath = true;
         [Tooltip("Если игрок упал ниже — возвращаем на точку появления.")]
         [SerializeField] private float killPlaneY = -15f;
 
@@ -54,6 +57,7 @@ namespace Adilet
         private bool _godMode;
         private float _startTimer = -1f;
         private float _resetTimer = -1f;
+        private bool _keepBossHealthOnReset;
 
         private GUIStyle _labelStyle;
 
@@ -110,7 +114,7 @@ namespace Adilet
             {
                 _resetTimer -= Time.deltaTime;
                 if (_resetTimer <= 0f)
-                    ResetArena();
+                    ResetArena(_keepBossHealthOnReset);
             }
 
             if (BossActive && player != null && player.transform.position.y < killPlaneY)
@@ -129,14 +133,15 @@ namespace Adilet
                 boss.StartFight();
         }
 
-        public void ResetArena()
+        /// <summary>Сброс боя. keepBossHealth — босс на место, но с тем же здоровьем (после гибели героини).</summary>
+        public void ResetArena(bool keepBossHealth = false)
         {
             _resetTimer = -1f;
 
             if (BossActive)
             {
                 GetBossSpawn(out var position, out var rotation);
-                boss.ResetBoss(position, rotation);
+                boss.ResetBoss(position, rotation, keepBossHealth);
             }
 
             if (player != null)
@@ -163,7 +168,10 @@ namespace Adilet
         private void OnPlayerDied()
         {
             if (autoResetOnPlayerDeath && BossActive)
+            {
                 _resetTimer = resetDelay;
+                _keepBossHealthOnReset = keepBossHealthOnPlayerDeath;
+            }
         }
 
         private void HandleDebugKeys()

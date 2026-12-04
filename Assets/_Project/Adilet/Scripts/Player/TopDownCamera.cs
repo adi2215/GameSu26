@@ -82,6 +82,7 @@ namespace Adilet
         private float _returnTimer;
         private static int _shotCounter;
         private int _shotId;
+        private bool _snap; // следующий кадр — мгновенная склейка на план
 
         public Transform Target => target;
 
@@ -142,6 +143,19 @@ namespace Adilet
         /// Эффектный отъезд камеры назад на duration секунд (открытие врат и т.п.), потом возврат игроку.
         /// focus — на что смотреть (null = игрок). Возвращает номер плана.
         /// </summary>
+        /// <summary>
+        /// Как PlayShot, но без плавного перелёта: камера сразу встаёт в новый план (склейка, как в кино).
+        /// Удобно прятать склейку под вспышку (ScreenFx.Pulse white).
+        /// </summary>
+        public static int CutToShot(float pitch, float distance, float? yaw = null, float yawDrift = 0f, float fov = 0f,
+            Transform focus = null, Vector3 focusOffset = default, float sharpness = 1.5f)
+        {
+            int id = PlayShot(pitch, distance, yaw, yawDrift, fov, focus, focusOffset, sharpness);
+            if (_instance != null)
+                _instance._snap = true;
+            return id;
+        }
+
         public static int PullBack(float distance, float duration, Transform focus = null, float pitch = 30f,
             Vector3 focusOffset = default, float sharpness = 1.4f)
         {
@@ -310,7 +324,7 @@ namespace Adilet
                 _shotYaw += _shotYawDrift * unscaledDt;
 
             float sharpness = blending ? _shotSharpness : rotationSharpness;
-            float smooth = 1f - Mathf.Exp(-sharpness * unscaledDt);
+            float smooth = _snap ? 1f : 1f - Mathf.Exp(-sharpness * unscaledDt);
             float goalYaw = _shotActive ? _shotYaw : _targetYaw;
             float goalPitch = _shotActive ? _shotPitch : _targetPitch;
             float goalDistance = _shotActive ? _shotDistance : distance;
@@ -319,7 +333,7 @@ namespace Adilet
             _currentYaw = Mathf.LerpAngle(_currentYaw, goalYaw, smooth);
             _currentPitch = Mathf.Lerp(_currentPitch, goalPitch, smooth);
             _currentDistance = Mathf.Lerp(_currentDistance, goalDistance,
-                blending ? smooth : 1f - Mathf.Exp(-8f * unscaledDt));
+                blending || _snap ? smooth : 1f - Mathf.Exp(-8f * unscaledDt));
             _camera.fieldOfView = Mathf.Lerp(_camera.fieldOfView, goalFov, smooth);
             _shotWeight = Mathf.Lerp(_shotWeight, _shotActive ? 1f : 0f, smooth);
 
@@ -357,7 +371,8 @@ namespace Adilet
 
             float free = 1f - _shotWeight;
             Vector3 desiredFocus = targetPosition + (ahead + mouseOffset + _panOffset) * free + _shotOffsetCurrent;
-            _focus = Vector3.Lerp(_focus, desiredFocus, 1f - Mathf.Exp(-followSharpness * dt));
+            _focus = _snap ? desiredFocus : Vector3.Lerp(_focus, desiredFocus, 1f - Mathf.Exp(-followSharpness * dt));
+            _snap = false;
 
             Quaternion rotation = Quaternion.Euler(_currentPitch, _currentYaw, 0f);
             Vector3 position = _focus + Vector3.up - rotation * Vector3.forward * _currentDistance;

@@ -146,6 +146,18 @@ namespace Adilet
             _onAbsorbed = onAbsorbed;
         }
 
+        /// <summary>
+        /// Проводник (GhostGuide): если задано — призрак летит к этой точке и смотрит на героя.
+        /// null — снова бродит вокруг своего места.
+        /// </summary>
+        public Vector3? GuidePoint { get; set; }
+
+        /// <summary>Просто бродит (не отдаёт душу и не улетает на свободу).</summary>
+        public bool IsWandering => _mode == Mode.Wander;
+
+        /// <summary>Сменить место, вокруг которого призрак бродит.</summary>
+        public void SetAnchor(Vector3 anchor) => _anchor = anchor;
+
         /// <summary>Освободить: через delay секунд взлетает по спирали и тает.</summary>
         public void Release(float delay)
         {
@@ -177,6 +189,19 @@ namespace Adilet
 
         private void UpdateWander(float dt)
         {
+            // Проводник: летит к точке, чуть покачиваясь, и смотрит на героя
+            if (GuidePoint.HasValue)
+            {
+                float time = Time.time;
+                Vector3 goal = GuidePoint.Value + new Vector3(
+                    Mathf.Sin(time * 0.9f + _seed) * 0.25f,
+                    Mathf.Sin(time * 1.3f + _seed) * 0.15f,
+                    Mathf.Cos(time * 0.7f + _seed) * 0.25f);
+                _curious = Mathf.MoveTowards(_curious, 1f, dt);
+                _position = Vector3.SmoothDamp(_position, goal, ref _velocity, 0.45f, 9f, dt);
+                return;
+            }
+
             float t = Time.time * wanderSpeed;
             var target = _anchor + new Vector3(
                 (Mathf.PerlinNoise(t, _seed) - 0.5f) * 2.5f * wanderRadius,

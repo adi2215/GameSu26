@@ -126,6 +126,7 @@ namespace Adilet.EditorTools
             SetObject(arena, "bossSpawn", interior.BossSpawn);
             SetBool(arena, "autoStart", false);
             SetBool(arena, "showDebugPanel", false);
+            SetBool(arena, "showOverlay", false); // полосу босса рисует GameplayHud
             SetString(arena, "bossTitle", "СЛИЗЕНЬ");
 
             var dropShadow = CreateBlock(PrimitiveType.Quad, "DropShadow", null, interior.BossSpawn.position + Vector3.up * 0.03f,
@@ -143,6 +144,11 @@ namespace Adilet.EditorTools
             SetObject(encounter, "exitGate", interior.ExitGate);
             SetObject(encounter, "dropShadow", dropShadow.transform);
 
+            // Обучение супер-атаке: до него Q не работает; в бою — замедление и «НАЖМИ Q»
+            var superTutorial = encounterGo.AddComponent<SuperTutorial>();
+            SetObject(superTutorial, "player", player);
+            SetObject(superTutorial, "boss", boss);
+
             boss.gameObject.SetActive(false); // появится с неба
 
             // Лифт наверх, карточки прокачки, вид во время подъёма, врата второго этажа
@@ -151,6 +157,21 @@ namespace Adilet.EditorTools
             BuildLiftVista(w, m);
             SetObject(encounter, "lift", lift.Lift);
             new GameObject("UpgradeCardsUI").AddComponent<UpgradeCardsUI>();
+
+            // Игровой HUD: портрет, ОЗ, души, иконки даров, полоса босса
+            var gameplayHud = new GameObject("GameplayHud").AddComponent<GameplayHud>();
+            SetObject(gameplayHud, "player", player);
+            SetObject(gameplayHud, "boss", boss);
+            SetString(gameplayHud, "bossName", "СЛИЗЕНЬ");
+            // Портрет в HUD — Vela_Neutral (если нет — первый кадр idle)
+            var neutral = LoadPortraitFrames(PortraitFolder, "Vela_Neutral");
+            var portraitFrames = neutral.Length > 0 ? neutral : LoadPortraitFrames(PortraitFolder, VelaPortraitPrefix);
+            if (portraitFrames.Length > 0)
+                SetObject(gameplayHud, "portrait", portraitFrames[0]);
+
+            // Дар душ: собранные призраки → по Tab выбор из трёх карточек (тот же набор, что в лифте)
+            var soulGifts = new GameObject("SoulGifts").AddComponent<SoulGifts>();
+            SetObjectArray(soulGifts, "upgradePool", upgrades);
 
             // Души Башни (призраки), главное меню и музыка
             var ghostTemplate = BuildGhosts(m, BossHallCenter, LiftTopHeight);
@@ -360,7 +381,7 @@ namespace Adilet.EditorTools
         private static Vector3 KeepClearOfWalkways(Vector3 position, float size)
         {
             float margin = size * 0.9f + 2f;
-            bool overRoad = Mathf.Abs(position.x) < 4.5f + margin && position.z > -140f - margin && position.z < -86f + margin;
+            bool overRoad = Mathf.Abs(position.x) < 4.5f + margin && position.z > -162f - margin && position.z < -86f + margin;
             bool overPlaza = Mathf.Abs(position.x) < 18f + margin && position.z > -86f - margin && position.z < -60f + margin;
             bool inBand = position.y > -margin - 2f && position.y < 30f + margin;
             if (!(overRoad || overPlaza) || !inBand)
@@ -488,7 +509,8 @@ namespace Adilet.EditorTools
 
             // Дорога над бездной и площадь перед вратами
             // Полы собраны из кусков встык: никаких плоскостей друг на друге — иначе мерцание
-            BuildSplitFloor(root, "Causeway", new Vector3(0f, 0f, -113f), new Vector2(9f, 54f), w.Floor, w.Glow);
+            // Мост длиннее назад: героиня выбегает по нему к Башне (IntroDirector.runInDistance)
+            BuildSplitFloor(root, "Causeway", new Vector3(0f, 0f, -124f), new Vector2(9f, 76f), w.Floor, w.Glow);
             BuildSplitFloor(root, "Plaza", new Vector3(0f, 0f, -73f), new Vector2(36f, 26f), w.Floor, w.Glow);
 
             // «Корни» под дорогой и площадью
@@ -497,7 +519,7 @@ namespace Adilet.EditorTools
                 bool plaza = i % 3 == 0;
                 Vector3 center = plaza
                     ? new Vector3(Range(rng, -16f, 16f), 0f, Range(rng, -84f, -62f))
-                    : new Vector3(Range(rng, -3.5f, 3.5f), 0f, Range(rng, -138f, -88f));
+                    : new Vector3(Range(rng, -3.5f, 3.5f), 0f, Range(rng, -158f, -88f));
                 float length = Range(rng, 3f, 14f);
                 var rock = CreateBlock(PrimitiveType.Cube, "Root_" + i, root, center + Vector3.up * (-1f - length * 0.5f),
                     new Vector3(Range(rng, 1.5f, 4f), length, Range(rng, 1.5f, 4f)), w.Chunk, false);
@@ -635,7 +657,7 @@ namespace Adilet.EditorTools
 
             refs.HallCheckpoint = CreateMarker("Checkpoint_Hall", root, new Vector3(0f, 0f, -56f), Quaternion.identity);
             CreateZone(root, "Zone_Move", new Vector3(0f, 1.5f, -55f), new Vector3(16f, 4f, 6f),
-                "WASD — идти.  Зажми колесо мыши — осмотреться,  C — вернуть камеру", refs.HallCheckpoint);
+                "Зажми колесо мыши — осмотреться,  C — вернуть камеру", refs.HallCheckpoint);
             CreateZone(root, "Zone_Dash", new Vector3(0f, 1.5f, -42f), new Vector3(16f, 4f, 5f),
                 "SPACE — рывок. Во время рывка ты неуязвим — так уходят от атак", null);
 
@@ -671,8 +693,6 @@ namespace Adilet.EditorTools
             var bridgeCheckpoint = CreateMarker("Checkpoint_Bridge", root, new Vector3(0f, 0f, -6f), Quaternion.identity);
             CreateZone(root, "Zone_Shoot", new Vector3(0f, 1.5f, -6f), new Vector3(4.5f, 4f, 4f),
                 "ПКМ — выстрел в сторону курсора. Сбей красные кристаллы у врат Стража", bridgeCheckpoint);
-            CreateZone(root, "Zone_Super", new Vector3(0f, 1.5f, 5f), new Vector3(4.5f, 4f, 3f),
-                "Зажми Q — Вела заряжает пушку. Отпусти — супер-лазер", null);
 
             // Красные кристаллы — по бокам у самых врат Стража, на площадках рядом с мостом (проход свободен)
             Vector3[] spots = { new(-5.2f, 0f, 9.2f), new(5.2f, 0f, 9.2f) };
@@ -822,8 +842,8 @@ namespace Adilet.EditorTools
 
             var jump = GetOrCreateAsset<JumpSlamAttack>(folder + "Slime_Jump.asset", a =>
             {
-                a.minRange = 3f; a.maxRange = 16f; a.cooldown = 2.2f; a.weight = 1.2f;
-                a.telegraphTime = 1.3f; a.activeTime = 0.12f; a.recoveryTime = 0.8f;
+                a.minRange = 3f; a.maxRange = 16f; a.cooldown = 3.4f; a.weight = 1.2f;
+                a.telegraphTime = 1.3f; a.activeTime = 0.12f; a.recoveryTime = 1.3f;
                 a.damage = 18f; a.shape = AttackShape.Circle; a.radius = 3.4f; a.forwardOffset = 0f;
                 a.trackTargetDuringTelegraph = true; a.telegraphTurnSpeed = 220f;
                 a.trackPortion = 0.5f; a.jumpStart = 0.55f; a.jumpHeight = 8f; a.maxJumpDistance = 16f;
@@ -831,8 +851,8 @@ namespace Adilet.EditorTools
 
             var swallow = GetOrCreateAsset<SwallowAttack>(folder + "Slime_Swallow.asset", a =>
             {
-                a.minRange = 0f; a.maxRange = 12f; a.cooldown = 7f; a.weight = 1.4f;
-                a.telegraphTime = 1.6f; a.activeTime = 0.15f; a.recoveryTime = 1f;
+                a.minRange = 0f; a.maxRange = 12f; a.cooldown = 9f; a.weight = 1.4f;
+                a.telegraphTime = 1.6f; a.activeTime = 0.15f; a.recoveryTime = 1.5f;
                 a.damage = 0f; a.shape = AttackShape.Circle; a.radius = 3.2f; a.forwardOffset = 0f;
                 a.trackTargetDuringTelegraph = true; a.telegraphTurnSpeed = 220f;
                 a.trackPortion = 0.6f; a.jumpStart = 0.62f; a.jumpHeight = 6f; a.maxJumpDistance = 12f;
@@ -841,8 +861,8 @@ namespace Adilet.EditorTools
 
             var spit = GetOrCreateAsset<SpitAttack>(folder + "Slime_Spit.asset", a =>
             {
-                a.minRange = 5f; a.maxRange = 22f; a.cooldown = 4f; a.weight = 1f;
-                a.telegraphTime = 0.7f; a.activeTime = 0.1f; a.recoveryTime = 0.8f;
+                a.minRange = 5f; a.maxRange = 22f; a.cooldown = 5.5f; a.weight = 1f;
+                a.telegraphTime = 0.7f; a.activeTime = 0.1f; a.recoveryTime = 1.3f;
                 a.damage = 0f; a.shape = AttackShape.Rectangle; a.width = 9f; a.length = 14f; a.forwardOffset = 2.5f;
                 a.trackTargetDuringTelegraph = true; a.telegraphTurnSpeed = 200f;
                 a.count = 5; a.spreadAngle = 50f; a.projectileSpeed = 13f; a.projectileDamage = 12f; a.projectileSize = 0.8f;
@@ -850,8 +870,8 @@ namespace Adilet.EditorTools
 
             var quake = GetOrCreateAsset<BossAttack>(folder + "Slime_Quake.asset", a =>
             {
-                a.minRange = 0f; a.maxRange = 7f; a.cooldown = 7f; a.weight = 1.2f;
-                a.telegraphTime = 1.2f; a.activeTime = 0.2f; a.recoveryTime = 1f;
+                a.minRange = 0f; a.maxRange = 7f; a.cooldown = 9f; a.weight = 1.2f;
+                a.telegraphTime = 1.2f; a.activeTime = 0.2f; a.recoveryTime = 1.5f;
                 a.damage = 22f; a.shape = AttackShape.Circle; a.radius = 8f; a.forwardOffset = 0f;
                 a.trackTargetDuringTelegraph = false;
             });
@@ -872,7 +892,7 @@ namespace Adilet.EditorTools
 
             var health = root.AddComponent<Health>();
             SetEnum(health, "team", (int)Team.Enemy);
-            SetFloat(health, "maxHealth", 250f);
+            SetFloat(health, "maxHealth", 230f);
 
             // Тело: опора у земли (масштаб = сжатие/растяжение) → прозрачный желейный куб
             var pivot = new GameObject("BodyPivot").transform;
@@ -905,12 +925,13 @@ namespace Adilet.EditorTools
             SetObject(brain, "target", target);
             SetFloat(brain, "moveSpeed", 3.2f);
             SetFloat(brain, "stoppingDistance", 3.8f);
+            SetFloat(brain, "minTimeBetweenAttacks", 1.6f); // передышка между атаками
 
             var so = new SerializedObject(brain);
             var phases = so.FindProperty("phases");
             phases.arraySize = 2;
             FillPhase(phases.GetArrayElementAtIndex(0), "Голод", 1f, 1f, 1f, attacks[0], attacks[1], attacks[2]);
-            FillPhase(phases.GetArrayElementAtIndex(1), "Бешенство", 0.5f, 1.3f, 1.25f, attacks[0], attacks[1], attacks[2], attacks[3]);
+            FillPhase(phases.GetArrayElementAtIndex(1), "Бешенство", 0.5f, 1.15f, 1.12f, attacks[0], attacks[1], attacks[2], attacks[3]);
             so.ApplyModifiedPropertiesWithoutUndo();
 
             var telegraph = root.AddComponent<TelegraphView>();

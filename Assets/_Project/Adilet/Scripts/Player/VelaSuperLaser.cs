@@ -68,6 +68,36 @@ namespace Adilet
         [SerializeField] private bool showMeter = true;
 
         public bool IsBusy => _phase is Phase.Charging or Phase.Firing;
+
+        /// <summary>Супер-атака ещё не изучена: Q не работает, полоски нет (SuperTutorial снимает).</summary>
+        public bool Locked { get; set; }
+
+        /// <summary>Разрешить Q, даже когда идёт киношный план камеры (урок).</summary>
+        public bool IgnoreCameraShots { get; set; }
+
+        /// <summary>Если задано — заряд и луч наводятся на эту цель, а не за курсором (урок).</summary>
+        public Transform AimTarget { get; set; }
+
+        /// <summary>Начать заряд без нажатия Q (автовыстрел на уроке). false — сейчас нельзя.</summary>
+        public bool ForceStart()
+        {
+            if (_phase != Phase.Ready || !_player.InputEnabled || _player.IsStunnedOrHelpless || _player.IsDashing)
+                return false;
+            BeginCharge();
+            return true;
+        }
+
+        private Vector3 AimDirection()
+        {
+            if (AimTarget != null)
+            {
+                Vector3 to = AimTarget.position - transform.position;
+                to.y = 0f;
+                if (to.sqrMagnitude > 0.01f)
+                    return to.normalized;
+            }
+            return _player.GetAimDirection();
+        }
         public float ChargeAmount => _charge;
         public float CooldownLeft => _phase == Phase.Cooldown ? _cooldownTimer : 0f;
 
@@ -107,7 +137,7 @@ namespace Adilet
         private float _readyFlash;
 
         private readonly List<Material> _materials = new();
-        private GUIStyle _labelStyle;
+        private GUIStyle _labelStyle, _statusStyle, _keyStyle;
 
         // =====================================================================
         // Жизненный цикл
@@ -186,8 +216,8 @@ namespace Adilet
         }
 
         private bool CanStart() =>
-            _player.InputEnabled && _player.IsFree && !GameHud.DialogueActive && !UpgradeCardsUI.IsOpen &&
-            !TopDownCamera.ShotActive;
+            !Locked && _player.InputEnabled && _player.IsFree && !GameHud.DialogueActive && !UpgradeCardsUI.IsOpen &&
+            (IgnoreCameraShots || !TopDownCamera.ShotActive);
 
         private void BeginCharge()
         {
@@ -216,7 +246,7 @@ namespace Adilet
 
             float chargeTime = oneClick ? quickChargeTime : fullChargeTime;
             _charge = Mathf.MoveTowards(_charge, 1f, dt / Mathf.Max(0.05f, chargeTime));
-            _player.FaceDirection(_player.GetAimDirection(), oneClick ? chargeTurnSpeed * 2f : chargeTurnSpeed);
+            _player.FaceDirection(AimDirection(), oneClick ? chargeTurnSpeed * 2f : chargeTurnSpeed);
 
             if (!_fullReached && _charge >= 1f)
             {
@@ -349,7 +379,7 @@ namespace Adilet
                 time += dt;
 
                 // Луч медленно ведётся за курсором
-                Vector3 aim = _player.InputEnabled ? _player.GetAimDirection() : transform.forward;
+                Vector3 aim = AimTarget != null ? AimDirection() : _player.InputEnabled ? _player.GetAimDirection() : transform.forward;
                 _player.FaceDirection(aim, beamTurnSpeed);
                 dir = Flat(transform.forward);
                 m = _player.MuzzlePosition;
@@ -789,7 +819,7 @@ namespace Adilet
 
         private void OnGUI()
         {
-            if (!showMeter || UpgradeCardsUI.IsOpen || (!_player.InputEnabled && !IsBusy))
+            if (!showMeter || Locked || UpgradeCardsUI.IsOpen || (!_player.InputEnabled && !IsBusy))
                 return;
 
             bool fx = UiStylize.Begin(); // интерфейс «под эффекты»
@@ -807,45 +837,101 @@ namespace Adilet
         private void DrawMeter()
         {
             float scale = Mathf.Max(0.5f, Screen.height / 1080f);
+            float now = Time.unscaledTime;
             _labelStyle ??= new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
-            _labelStyle.fontSize = Mathf.RoundToInt(18 * scale);
+            _statusStyle ??= new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
+            _keyStyle ??= new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            _labelStyle.fontSize = Mathf.RoundToInt(20 * scale);
+            _statusStyle.fontSize = Mathf.RoundToInt(16 * scale);
+            _keyStyle.fontSize = Mathf.RoundToInt(36 * scale);
 
-            float width = 240f * scale, height = 54f * scale;
-            var rect = new Rect(Screen.width - width - 24f * scale, Screen.height - height - 24f * scale, width, height);
-            DrawRect(rect, new Color(0.04f, 0.04f, 0.07f, 0.7f));
+            // Крупная плашка справа внизу: клавиша Q, название, состояние, полоска
+            float width = 340f * scale, height = 94f * scale;
+            var rect = new Rect(Screen.width - width - 28f * scale, Screen.height - height - 28f * scale, width, height);
+            Color accent = new(0.85f, 0.9f, 1f);
+            DrawRect(new Rect(rect.x + 6f * scale, rect.y + 6f * scale, rect.width, rect.height), new Color(0f, 0f, 0f, 0.4f));
+            DrawRect(rect, new Color(0.05f, 0.06f, 0.1f, 0.86f));
+            DrawFrame(rect, Mathf.Max(1f, 2f * scale), new Color(accent.r, accent.g, accent.b, 0.55f));
 
             float fill;
-            string label;
+            string status;
             Color barColor = energyColor;
+            Color keyFill, keyText;
+            bool ready = false;
             switch (_phase)
             {
                 case Phase.Charging:
                     fill = _charge;
-                    label = !oneClick && _charge >= 1f ? "СУПЕР — ОТПУСТИ!" : "СУПЕР — ЗАРЯД";
-                    barColor = Color.Lerp(energyColor, Color.white, _charge >= 1f ? Mathf.PingPong(Time.unscaledTime * 6f, 1f) : 0f);
+                    status = !oneClick && _charge >= 1f ? "ОТПУСТИ!" : "ЗАРЯД…";
+                    barColor = Color.Lerp(energyColor, Color.white, _charge >= 1f ? Mathf.PingPong(now * 6f, 1f) : 0f);
+                    keyFill = Color.Lerp(energyColor, Color.white, 0.5f);
+                    keyText = new Color(0.05f, 0.06f, 0.1f);
                     break;
                 case Phase.Firing:
                     fill = 1f;
-                    label = "СУПЕР";
+                    status = "ЛАЗЕР!";
                     barColor = Color.white;
+                    keyFill = Color.white;
+                    keyText = new Color(0.05f, 0.06f, 0.1f);
                     break;
                 case Phase.Cooldown:
                     fill = 1f - Mathf.Clamp01(_cooldownTimer / Mathf.Max(0.01f, cooldown));
-                    label = $"СУПЕР  {Mathf.CeilToInt(_cooldownTimer)} с";
+                    status = $"ПЕРЕЗАРЯДКА  {Mathf.CeilToInt(_cooldownTimer)} с";
                     barColor = new Color(0.45f, 0.5f, 0.6f);
+                    keyFill = new Color(0.13f, 0.15f, 0.22f);
+                    keyText = new Color(0.55f, 0.6f, 0.7f);
                     break;
                 default:
+                    ready = true;
                     fill = 1f;
-                    label = oneClick ? "СУПЕР  [Q]" : "СУПЕР  [Q] зажать";
-                    barColor = Color.Lerp(energyColor, Color.white, 0.4f * Mathf.PingPong(Time.unscaledTime * 1.5f, 1f) + _readyFlash);
+                    status = oneClick ? "ГОТОВО — ЖМИ Q" : "ГОТОВО — ЗАЖМИ Q";
+                    barColor = Color.Lerp(energyColor, Color.white, 0.4f * Mathf.PingPong(now * 1.5f, 1f) + _readyFlash);
+                    keyFill = new Color(0.92f, 0.95f, 1f);
+                    keyText = new Color(0.05f, 0.06f, 0.1f);
                     break;
             }
 
+            // Клавиша Q: готова — «дышит» и от неё расходятся рамки
+            float key = 64f * scale * (ready ? 1f + 0.04f * Mathf.Sin(now * 5f) : 1f);
+            var cap = new Rect(rect.x + 16f * scale + (64f * scale - key) * 0.5f, rect.center.y - key * 0.5f, key, key);
+            if (ready)
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    float k = Mathf.Repeat(now * 0.8f + i * 0.5f, 1f);
+                    float grow = key * (1f + k * 0.6f);
+                    var ring = new Rect(cap.center.x - grow * 0.5f, cap.center.y - grow * 0.5f, grow, grow);
+                    DrawFrame(ring, Mathf.Max(1f, 2f * scale), new Color(energyColor.r, energyColor.g, energyColor.b, (1f - k) * 0.6f));
+                }
+            }
+            DrawRect(new Rect(cap.x, cap.y + 5f * scale, cap.width, cap.height), new Color(0f, 0f, 0f, 0.55f));
+            DrawRect(cap, keyFill);
+            DrawFrame(cap, Mathf.Max(2f, 3f * scale), ready ? energyColor : new Color(accent.r, accent.g, accent.b, 0.6f));
+            _keyStyle.normal.textColor = keyText;
+            GUI.Label(cap, "Q", _keyStyle);
+
+            // Название, состояние, полоска
+            float textX = rect.x + 16f * scale + 64f * scale + 16f * scale;
+            float textWidth = rect.xMax - textX - 16f * scale;
             _labelStyle.normal.textColor = Color.white;
-            GUI.Label(new Rect(rect.x + 12f * scale, rect.y + 4f * scale, width - 24f * scale, 24f * scale), label, _labelStyle);
-            var bar = new Rect(rect.x + 12f * scale, rect.yMax - 18f * scale, width - 24f * scale, 8f * scale);
-            DrawRect(bar, new Color(0f, 0f, 0f, 0.6f));
+            GUI.Label(new Rect(textX, rect.y + 10f * scale, textWidth, 26f * scale), "С У П Е Р - А Т А К А", _labelStyle);
+            _statusStyle.normal.textColor = ready
+                ? new Color(energyColor.r, energyColor.g, energyColor.b, 0.75f + 0.25f * Mathf.Sin(now * 5f))
+                : new Color(0.85f, 0.88f, 0.95f, 0.9f);
+            GUI.Label(new Rect(textX, rect.y + 36f * scale, textWidth, 22f * scale), status, _statusStyle);
+
+            var bar = new Rect(textX, rect.yMax - 24f * scale, textWidth, 10f * scale);
+            DrawRect(bar, new Color(0f, 0f, 0f, 0.7f));
             DrawRect(new Rect(bar.x, bar.y, bar.width * Mathf.Clamp01(fill), bar.height), barColor);
+            DrawRect(new Rect(bar.x, bar.y, bar.width * Mathf.Clamp01(fill), Mathf.Max(1f, 2f * scale)), new Color(1f, 1f, 1f, 0.5f));
+        }
+
+        private static void DrawFrame(Rect rect, float width, Color color)
+        {
+            DrawRect(new Rect(rect.x, rect.y, rect.width, width), color);
+            DrawRect(new Rect(rect.x, rect.yMax - width, rect.width, width), color);
+            DrawRect(new Rect(rect.x, rect.y, width, rect.height), color);
+            DrawRect(new Rect(rect.xMax - width, rect.y, width, rect.height), color);
         }
 
         private static void DrawRect(Rect rect, Color color)

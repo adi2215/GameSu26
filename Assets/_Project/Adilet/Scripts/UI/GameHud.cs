@@ -47,6 +47,17 @@ namespace Adilet
         private string _title, _subtitle;
         private float _titleTimer, _titleDuration;
 
+        // Плашка босса (в духе Persona)
+        private string _cardName, _cardSubtitle;
+        private float _cardTimer, _cardDuration;
+        private GUIStyle _cardNameStyle, _cardSubStyle;
+
+        // Большая подсказка клавиши (обучение)
+        private string _keyPrompt, _keyPromptTitle, _keyPromptText;
+        private bool _keyPromptOn;
+        private float _keyPromptAlpha, _keyPromptTime;
+        private GUIStyle _keyCapStyle, _keyTitleStyle, _keyTextStyle;
+
         private string _speaker;
         private string[] _lines;
         private int _lineIndex;
@@ -87,6 +98,41 @@ namespace Adilet
             _instance._prompt = text;
             _instance._promptFrame = Time.frameCount;
         }
+
+        /// <summary>
+        /// Представление босса в духе Persona: красная наклонная полоса въезжает справа, крупное имя с обводкой,
+        /// подзаголовок на белой плашке; потом всё уезжает влево.
+        /// </summary>
+        public static void ShowBossCard(string name, string subtitle, float duration = 3f)
+        {
+            if (_instance == null)
+                return;
+            _instance._cardName = name;
+            _instance._cardSubtitle = subtitle;
+            _instance._cardDuration = Mathf.Max(0.9f, duration);
+            _instance._cardTimer = _instance._cardDuration;
+        }
+
+        /// <summary>Большая подсказка клавиши посреди экрана (обучение): клавиша пульсирует, от неё расходятся рамки.</summary>
+        public static void ShowKeyPrompt(string key, string title, string text)
+        {
+            if (_instance == null)
+                return;
+            _instance._keyPrompt = key;
+            _instance._keyPromptTitle = title;
+            _instance._keyPromptText = text;
+            _instance._keyPromptOn = true;
+            _instance._keyPromptTime = 0f;
+        }
+
+        public static void HideKeyPrompt()
+        {
+            if (_instance != null)
+                _instance._keyPromptOn = false;
+        }
+
+        /// <summary>Сейчас киношные полосы (катсцена или диалог) — игровой HUD прячется.</summary>
+        public static bool LetterboxOn => _instance != null && _instance._letterbox > 0.02f;
 
         public static void ShowTitle(string title, string subtitle, float duration)
         {
@@ -162,6 +208,10 @@ namespace Adilet
 
             if (_titleTimer > 0f)
                 _titleTimer -= dt;
+            if (_cardTimer > 0f)
+                _cardTimer -= dt;
+            _keyPromptTime += dt;
+            _keyPromptAlpha = Mathf.MoveTowards(_keyPromptAlpha, _keyPromptOn ? 1f : 0f, dt * 5f);
 
             _letterbox = Mathf.MoveTowards(_letterbox, _letterboxOn || DialogueActive ? 1f : 0f, dt * 2.5f);
 
@@ -202,7 +252,8 @@ namespace Adilet
         private void OnGUI()
         {
             bool anything = _letterbox > 0.001f || (_titleTimer > 0f && !string.IsNullOrEmpty(_title)) ||
-                            _hintAlpha > 0.001f || Time.frameCount - _promptFrame <= 1 || _lines != null;
+                            _hintAlpha > 0.001f || Time.frameCount - _promptFrame <= 1 || _lines != null ||
+                            _cardTimer > 0f || _keyPromptAlpha > 0.001f;
             if (!anything)
                 return;
 
@@ -214,9 +265,11 @@ namespace Adilet
             {
                 DrawLetterbox();
                 DrawTitle(scale);
+                DrawBossCard(scale);
                 DrawHint(scale);
                 DrawPrompt(scale);
                 DrawDialogue(scale);
+                DrawKeyPrompt(scale);
             }
             finally
             {
@@ -225,13 +278,144 @@ namespace Adilet
             }
         }
 
-        /// <summary>Помехи, когда появляется заголовок.</summary>
+        /// <summary>Помехи, когда появляется заголовок, плашка босса или подсказка клавиши.</summary>
         private float TitleGlitch()
         {
-            if (_titleTimer <= 0f || string.IsNullOrEmpty(_title))
-                return 0f;
-            float elapsed = _titleDuration - _titleTimer;
-            return elapsed < 0.5f ? (1f - elapsed / 0.5f) * 0.7f : 0f;
+            float glitch = 0f;
+            if (_titleTimer > 0f && !string.IsNullOrEmpty(_title))
+            {
+                float elapsed = _titleDuration - _titleTimer;
+                glitch = elapsed < 0.5f ? (1f - elapsed / 0.5f) * 0.7f : 0f;
+            }
+            if (_cardTimer > 0f)
+            {
+                float elapsed = _cardDuration - _cardTimer;
+                if (elapsed < 0.3f)
+                    glitch = Mathf.Max(glitch, (1f - elapsed / 0.3f) * 0.9f);
+                else if (_cardTimer < 0.3f)
+                    glitch = Mathf.Max(glitch, 0.5f);
+            }
+            if (_keyPromptOn && _keyPromptTime < 0.3f)
+                glitch = Mathf.Max(glitch, (1f - _keyPromptTime / 0.3f) * 0.8f);
+            return glitch;
+        }
+
+        private void DrawBossCard(float scale)
+        {
+            if (_cardTimer <= 0f || string.IsNullOrEmpty(_cardName))
+                return;
+
+            float t = _cardDuration - _cardTimer;
+            float enter = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.28f));
+            float exit = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((t - (_cardDuration - 0.35f)) / 0.35f));
+            float width = Screen.width, height = Screen.height;
+
+            var previousMatrix = GUI.matrix;
+            var pivot = new Vector2(width * 0.5f, height * 0.58f);
+            GUIUtility.RotateAroundPivot(-7f, pivot);
+
+            // Полосы въезжают справа (с разной скоростью — «слоями») и уезжают влево
+            float slide = (1f - enter) * width * 1.2f - exit * width * 1.4f;
+            float bandHeight = 150f * scale;
+            float bandY = pivot.y - bandHeight * 0.5f;
+            float left = -width * 0.4f;
+            // Чёрная полоса в стиле игры, под ней — светлая «тень»
+            DrawRect(new Rect(left + slide * 0.85f, bandY + 16f * scale, width * 1.8f, bandHeight + 12f * scale), new Color(0.9f, 0.93f, 1f, 0.9f));
+            DrawRect(new Rect(left + slide, bandY, width * 1.8f, bandHeight), new Color(0.02f, 0.02f, 0.03f, 1f));
+            DrawRect(new Rect(left + slide * 1.15f, bandY - 12f * scale, width * 1.8f, 4f * scale), Color.white);
+            DrawRect(new Rect(left + slide * 1.3f, bandY + bandHeight + 36f * scale, width * 1.8f, 3f * scale), new Color(1f, 1f, 1f, 0.85f));
+
+            // Имя «влетает» чуть позже полосы
+            float nameIn = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((t - 0.12f) / 0.25f));
+            float nameX = width * 0.15f + (1f - nameIn) * 320f * scale - exit * width * 1.5f;
+            var nameRect = new Rect(nameX, bandY - 20f * scale, width, bandHeight + 40f * scale);
+            var shake = nameIn < 1f ? UnityEngine.Random.insideUnitCircle * 4f * scale : Vector2.zero;
+            // Чёрное имя на чёрной полосе с белой обводкой — буквы как вырезанные контуры
+            OutlinedLabel(new Rect(nameRect.x + shake.x, nameRect.y + shake.y, nameRect.width, nameRect.height),
+                _cardName, _cardNameStyle, Color.black, Color.white, 4f * scale);
+
+            // Подзаголовок: чёрным по белой плашке над полосой
+            if (!string.IsNullOrEmpty(_cardSubtitle))
+            {
+                Vector2 size = _cardSubStyle.CalcSize(new GUIContent(_cardSubtitle));
+                var box = new Rect(nameX + 14f * scale, bandY - size.y - 30f * scale, size.x + 36f * scale, size.y + 10f * scale);
+                DrawRect(new Rect(box.x + 6f * scale, box.y + 6f * scale, box.width, box.height), Color.black);
+                DrawRect(box, Color.white);
+                _cardSubStyle.normal.textColor = Color.black;
+                GUI.Label(new Rect(box.x + 18f * scale, box.y + 5f * scale, size.x + 4f, size.y), _cardSubtitle, _cardSubStyle);
+            }
+
+            GUI.matrix = previousMatrix;
+        }
+
+        private void DrawKeyPrompt(float scale)
+        {
+            if (_keyPromptAlpha <= 0.001f || string.IsNullOrEmpty(_keyPrompt))
+                return;
+
+            var previous = GUI.color;
+            float alpha = Mathf.SmoothStep(0f, 1f, _keyPromptAlpha);
+            float t = _keyPromptTime;
+
+            // Затемнённая полоса для фокуса
+            float centerY = Screen.height * 0.64f;
+            DrawRect(new Rect(0f, centerY - 160f * scale, Screen.width, 320f * scale), new Color(0f, 0f, 0f, 0.5f * alpha));
+            DrawRect(new Rect(0f, centerY - 160f * scale, Screen.width, 3f * scale), new Color(accentColor.r, accentColor.g, accentColor.b, 0.7f * alpha));
+            DrawRect(new Rect(0f, centerY + 157f * scale, Screen.width, 3f * scale), new Color(accentColor.r, accentColor.g, accentColor.b, 0.7f * alpha));
+
+            // Заголовок
+            _keyTitleStyle.normal.textColor = new Color(accentColor.r, accentColor.g, accentColor.b, alpha);
+            GUI.Label(new Rect(0f, centerY - 150f * scale, Screen.width, 52f * scale), Spaced(_keyPromptTitle ?? "", 1f), _keyTitleStyle);
+
+            // Клавиша: пульсирует, от неё расходятся рамки
+            float pulse = 1f + 0.07f * Mathf.Sin(t * 9f);
+            float cap = 140f * scale * pulse;
+            var capRect = new Rect(Screen.width * 0.5f - cap * 0.5f, centerY - cap * 0.5f + 8f * scale, cap, cap);
+            for (int i = 0; i < 3; i++)
+            {
+                float k = Mathf.Repeat(t * 0.9f + i / 3f, 1f);
+                float grow = cap * (1f + k * 1.4f);
+                var ring = new Rect(capRect.center.x - grow * 0.5f, capRect.center.y - grow * 0.5f, grow, grow);
+                DrawFrame(ring, Mathf.Max(1f, 3f * scale), new Color(accentColor.r, accentColor.g, accentColor.b, (1f - k) * 0.7f * alpha));
+            }
+            DrawRect(new Rect(capRect.x, capRect.y + 7f * scale, capRect.width, capRect.height), new Color(0f, 0f, 0f, 0.6f * alpha));
+            DrawRect(capRect, new Color(0.92f, 0.95f, 1f, alpha));
+            DrawFrame(capRect, Mathf.Max(2f, 4f * scale), new Color(accentColor.r * 0.6f, accentColor.g * 0.7f, accentColor.b, alpha));
+            _keyCapStyle.normal.textColor = new Color(0.06f, 0.07f, 0.11f, alpha);
+            GUI.Label(capRect, _keyPrompt, _keyCapStyle);
+
+            // Текст под клавишей
+            if (!string.IsNullOrEmpty(_keyPromptText))
+            {
+                _keyTextStyle.normal.textColor = new Color(1f, 1f, 1f, alpha * (0.75f + 0.25f * Mathf.Sin(t * 6f)));
+                GUI.Label(new Rect(0f, capRect.yMax + 16f * scale, Screen.width, 48f * scale), _keyPromptText, _keyTextStyle);
+            }
+
+            GUI.color = previous;
+        }
+
+        private static void DrawFrame(Rect rect, float width, Color color)
+        {
+            DrawRect(new Rect(rect.x, rect.y, rect.width, width), color);
+            DrawRect(new Rect(rect.x, rect.yMax - width, rect.width, width), color);
+            DrawRect(new Rect(rect.x, rect.y, width, rect.height), color);
+            DrawRect(new Rect(rect.xMax - width, rect.y, width, rect.height), color);
+        }
+
+        /// <summary>Текст с обводкой (рисуется 8 раз со сдвигом, потом сам текст).</summary>
+        private static void OutlinedLabel(Rect rect, string text, GUIStyle style, Color color, Color outline, float thickness)
+        {
+            var previous = style.normal.textColor;
+            style.normal.textColor = outline;
+            for (int i = 0; i < 8; i++)
+            {
+                float angle = i * Mathf.PI * 0.25f;
+                var offset = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * thickness;
+                GUI.Label(new Rect(rect.x + offset.x, rect.y + offset.y, rect.width, rect.height), text, style);
+            }
+            style.normal.textColor = color;
+            GUI.Label(rect, text, style);
+            style.normal.textColor = previous;
         }
 
         private void DrawLetterbox()
@@ -398,6 +582,17 @@ namespace Adilet
             _speakerStyle = Make(28, FontStyle.Bold, TextAnchor.UpperLeft, accentColor);
             _textStyle = Make(28, FontStyle.Normal, TextAnchor.UpperLeft, Color.white);
             _smallStyle = Make(20, FontStyle.Normal, TextAnchor.MiddleRight, new Color(1f, 1f, 1f, 0.8f));
+
+            _cardNameStyle = Make(118, FontStyle.BoldAndItalic, TextAnchor.MiddleLeft, Color.white);
+            _cardNameStyle.wordWrap = false;
+            _cardSubStyle = Make(30, FontStyle.BoldAndItalic, TextAnchor.MiddleLeft, Color.black);
+            _cardSubStyle.wordWrap = false;
+            _keyCapStyle = Make(84, FontStyle.Bold, TextAnchor.MiddleCenter, Color.black);
+            _keyCapStyle.wordWrap = false;
+            _keyTitleStyle = Make(42, FontStyle.Bold, TextAnchor.MiddleCenter, accentColor);
+            _keyTitleStyle.wordWrap = false;
+            _keyTextStyle = Make(34, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+            _keyTextStyle.wordWrap = false;
         }
     }
 }

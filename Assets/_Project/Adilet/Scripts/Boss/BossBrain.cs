@@ -78,6 +78,10 @@ namespace Adilet
         public Transform Target => target;
         public int PhaseIndex { get; private set; }
         public int PhaseCount => phases.Count;
+
+        /// <summary>С какой доли здоровья начинается фаза index (для отметок на полосе HP).</summary>
+        public float GetPhaseThreshold(int index) =>
+            index >= 0 && index < phases.Count ? phases[index].healthThreshold : 1f;
         public BossPhase CurrentPhase => phases.Count > 0 ? phases[Mathf.Clamp(PhaseIndex, 0, phases.Count - 1)] : null;
         public string StateName => _machine?.Current?.Name ?? "-";
         public bool FightStarted { get; private set; }
@@ -260,7 +264,8 @@ namespace Adilet
             _health.TakeDamage(new DamageInfo(_health.Current, null, Team.Neutral, transform.position, Vector3.zero));
         }
 
-        public void ResetBoss(Vector3 position, Quaternion rotation)
+        /// <summary>Вернуть босса на место. keepHealth — не восстанавливать здоровье и фазу (героиня погибла).</summary>
+        public void ResetBoss(Vector3 position, Quaternion rotation, bool keepHealth = false)
         {
             _machine.ChangeState(_idle);
             EndFlight();
@@ -270,10 +275,13 @@ namespace Adilet
             transform.SetPositionAndRotation(position, rotation);
             _controller.enabled = true;
 
-            _health.ResetHealth();
+            if (!keepHealth)
+            {
+                _health.ResetHealth();
+                PhaseIndex = 0;
+            }
             _health.Invulnerable = false;
 
-            PhaseIndex = 0;
             FightStarted = false;
             _readyTime.Clear();
             _verticalVelocity = 0f;

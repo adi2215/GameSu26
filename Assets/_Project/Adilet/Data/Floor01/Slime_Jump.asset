@@ -14,11 +14,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   minRange: 3
   maxRange: 16
-  cooldown: 2.2
+  cooldown: 3.4
   weight: 1.2
   telegraphTime: 1.3
   activeTime: 0.12
-  recoveryTime: 0.8
+  recoveryTime: 1.3
   damage: 18
   shape: 0
   radius: 3.4
