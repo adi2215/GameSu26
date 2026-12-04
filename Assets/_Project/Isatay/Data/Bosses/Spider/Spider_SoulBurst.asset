@@ -1,0 +1,39 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6a48504bb4eb1482980178f755749b7d, type: 3}
+  m_Name: Spider_SoulBurst
+  m_EditorClassIdentifier: 
+  minRange: 0
+  maxRange: 14
+  cooldown: 7
+  weight: 1
+  telegraphTime: 1.2
+  activeTime: 0.1
+  recoveryTime: 1
+  damage: 0
+  shape: 0
+  radius: 3
+  width: 4
+  length: 4
+  forwardOffset: -2.5
+  trackTargetDuringTelegraph: 0
+  telegraphTurnSpeed: 180
+  lungeDistance: 0
+  animatorTrigger: 
+  pose: 4
+  count: 16
+  rings: 2
+  ringDelayAngle: 11.25
+  speed: 9
+  projectileDamage: 10
+  size: 0.6
+  lifetime: 3.2

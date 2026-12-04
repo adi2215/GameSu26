@@ -49,7 +49,7 @@ namespace Isatay.EditorTools
 
         private struct Mats
         {
-            public Material Floor, FloorDark, Wall, Pillar, Accent, Chunk, Glow, DoorLeaf, DoorLight, Lantern, GateGlow, GateLantern;
+            public Material Floor, FloorDark, Wall, Pillar, Accent, Chunk, Glow, DoorLeaf, DoorLight, Lantern, GateGlow, GateLantern, BossDoor;
             public Material Player, PlayerGlow, BlobShadow, TrailSlash, TrailDash;
             public Material Speck, GlowParticle, Smoke, DustPuff;
             public Material FxGlow, FxOverlay, Ghost, Crystal, GlowRed;
@@ -88,6 +88,7 @@ namespace Isatay.EditorTools
             DressAsVela(player, m);
             BuildGhosts(m);
             BuildFlyuger(puzzleTarget, player.transform);
+            BuildSpiderBoss(m, player);
 
             // Системы — как на этаже 1: HUD «под эффекты», портрет героини, музыка
             var hud = new GameObject("GameHud");
@@ -186,6 +187,8 @@ namespace Isatay.EditorTools
             {
                 // Камера стоит за спиной героя — у Врат она снаружи кольца стен.
                 // У Адилета стена растворяется в 11 м от камеры; здесь нужна копия с радиусом побольше.
+                // Врата Стража — посреди этажа, камера подходит к ним вплотную: без растворения
+                m.BossDoor = FadedCopy(m.DoorLeaf, "M_F2_BossDoor", 0f);
                 m.Wall = FadedCopy(m.Wall, "M_F2_Wall", 26f);
                 m.DoorLeaf = FadedCopy(m.DoorLeaf, "M_F2_DoorLeaf", 24f);
                 // Светящиеся детали Врат тоже у самой камеры

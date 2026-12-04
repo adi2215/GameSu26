@@ -1,0 +1,32 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 97b0ebaa915f14ea59771f38b1eba535, type: 3}
+  m_Name: Spider_Stab
+  m_EditorClassIdentifier: 
+  minRange: 0
+  maxRange: 7.5
+  cooldown: 2.2
+  weight: 1.3
+  telegraphTime: 0.85
+  activeTime: 0.18
+  recoveryTime: 0.9
+  damage: 22
+  shape: 1
+  radius: 3
+  width: 3
+  length: 5
+  forwardOffset: 1.8
+  trackTargetDuringTelegraph: 1
+  telegraphTurnSpeed: 120
+  lungeDistance: 0.8
+  animatorTrigger: 
+  pose: 0

@@ -12,12 +12,12 @@ namespace Isatay.EditorTools
     ///   [СЗ: обелиск +7]  │
     ///          ╲          │
     ///     [Запад +3] ═ [ЦЕНТР] ═ [Восток −2]
-    ///                     │            ╲
-    ///                 (развилка)     [Головоломка] ── открывает ──┐
-    ///               ╱     │     ╲                                 │
-    ///   [ЮЗ: монолит +5]  ▓   [ЮВ: руины −3]                      │
-    ///                     ▓ ← врата Стража (запечатаны) ◄─────────┘
-    ///                [Юг: арена Стража]
+    ///         │           │            ╲
+    ///         │           ▓ ← врата    [Головоломка] ── открывает ──┐
+    ///         │           ▓   Стража ◄──────────────────────────────┘
+    ///   [ЮЗ: монолит +5]  │               │
+    ///         [Юг: логово Инкубатора]   [ЮВ: руины −3]
+    ///         (r 23.5 — сколько помещается до стены яруса)
     ///
     /// Высоты — относительно FloorY. Мосты между разными высотами — пологие пандусы (до ~25°).
     /// Чтобы поменять раскладку — правь Pads и Links и пересобери этаж.
@@ -42,20 +42,23 @@ namespace Isatay.EditorTools
             new() { Name = "Platform_West",      Offset = new(-33f, 3f, 17f),   Radius = 7f,   Decor = Decor.StoneCircle },
             new() { Name = "Platform_NorthWest", Offset = new(-24f, 7f, 35f),   Radius = 4.5f, Decor = Decor.Obelisk },
             new() { Name = "Platform_East",      Offset = new(31f, -2f, 24f),   Radius = 7f,   Decor = Decor.Crystal },
-            new() { Name = "Fork_South",         Offset = new(0f, 0f, -8f),     Radius = 4.5f, Decor = Decor.Fork },
-            new() { Name = "Platform_BossArena", Offset = new(0f, 0f, -36f),    Radius = 11f,  Decor = Decor.Arena },
-            new() { Name = "Platform_SouthWest", Offset = new(-22f, 5f, -22f),  Radius = 6f,   Decor = Decor.Monolith },
-            new() { Name = "Platform_SouthEast", Offset = new(22f, -3f, -24f),  Radius = 6f,   Decor = Decor.Ruins },
+            // Логово Инкубатора (IsatayFloor02Spider.cs): от края центральной платформы до стены яруса (r 50)
+            new() { Name = "Platform_BossArena", Offset = new(0f, 0f, -24.5f),  Radius = 23.5f, Decor = Decor.Arena },
+            new() { Name = "Platform_SouthWest", Offset = new(-30f, 5f, -27f),  Radius = 5f,   Decor = Decor.Monolith },
+            new() { Name = "Platform_SouthEast", Offset = new(30f, -3f, -27f),  Radius = 5f,   Decor = Decor.Ruins },
             new() { Name = "Platform_Puzzle",    Offset = new(34f, -2f, 0f),    Radius = 12.5f, Decor = Decor.Puzzle }, // шахматная доска 5×5 (IsatayFloor02Chess.cs)
         };
 
-        private const int CenterPad = 0, ForkPad = 4, BossArenaPad = 5, PuzzlePad = 8;
+        private const int CenterPad = 0, BossArenaPad = 4, PuzzlePad = 7;
 
         // Мосты: индексы платформ и ширина
         private static readonly (int A, int B, float Width)[] Links =
         {
-            (0, 1, 3.5f), (1, 2, 3f), (0, 3, 3.5f), (0, 4, 4f), (4, 5, 3.5f), (4, 6, 3f), (4, 7, 3f),
-            (3, 8, 3f), // продолжение восточной ветки — к головоломке
+            (0, 1, 3.5f), (1, 2, 3f), (0, 3, 3.5f),
+            (0, 4, 4f),   // центр → врата Стража → логово
+            (1, 5, 3f),   // запад → монолит
+            (3, 7, 3f),   // восток → головоломка
+            (7, 6, 3f),   // головоломка → руины
         };
 
         /// <summary>Все платформы и мосты-развилки. Возвращает точки возврата (по одной на платформу).</summary>
@@ -222,7 +225,7 @@ namespace Isatay.EditorTools
                     break;
 
                 case Decor.Arena:
-                    // Площадка на будущее (испытание или Страж): кольцо низких колонн с фонарями
+                    // Логово Инкубатора: кольцо низких колонн с фонарями (паук — IsatayFloor02Spider.cs)
                     CreateBlock(PrimitiveType.Cylinder, "Inlay", root, new Vector3(0f, 0.005f, 0f), new Vector3(r * 1.3f, 0.005f, r * 1.3f), m.FloorDark, false);
                     RuneRing(root, r * 0.55f, 12, 0.8f, m);
                     for (int i = 0; i < 8; i++)
@@ -271,7 +274,7 @@ namespace Isatay.EditorTools
         /// </summary>
         private static Transform BuildPuzzleAndBossGate(Transform[] checkpoints, Mats m)
         {
-            Pad fork = Pads[ForkPad], arena = Pads[BossArenaPad], puzzlePad = Pads[PuzzlePad];
+            Pad fork = Pads[CenterPad], arena = Pads[BossArenaPad], puzzlePad = Pads[PuzzlePad];
             var puzzleRoot = checkpoints[PuzzlePad].parent;
 
             var puzzle = new GameObject("Puzzle").AddComponent<Floor02Puzzle>();
@@ -291,15 +294,15 @@ namespace Isatay.EditorTools
             root.SetPositionAndRotation(gatePos, rotation);
 
             foreach (float side in new[] { -1f, 1f })
-                CreateBlock(PrimitiveType.Cube, "Pylon", root, new Vector3(side * (width * 0.5f + 0.5f), 3.2f, 0f), new Vector3(1f, 6.4f, 1.2f), m.DoorLeaf, true);
-            CreateBlock(PrimitiveType.Cube, "Lintel", root, new Vector3(0f, 6.8f, 0f), new Vector3(width + 2.2f, 0.9f, 1.4f), m.DoorLeaf, true);
+                CreateBlock(PrimitiveType.Cube, "Pylon", root, new Vector3(side * (width * 0.5f + 0.5f), 3.2f, 0f), new Vector3(1f, 6.4f, 1.2f), m.BossDoor, true);
+            CreateBlock(PrimitiveType.Cube, "Lintel", root, new Vector3(0f, 6.8f, 0f), new Vector3(width + 2.2f, 0.9f, 1.4f), m.BossDoor, true);
 
             // Створка: пустой корень без масштаба (его двигает Gate), внутри плита и печать.
             // Корень на 0.5 м над мостом — Gate считает «землю» как позицию минус половину масштаба (1 м)
             var leaf = new GameObject("Leaf");
             leaf.transform.SetParent(root, false);
             leaf.transform.localPosition = new Vector3(0f, 0.5f, 0f);
-            CreateBlock(PrimitiveType.Cube, "Slab", leaf.transform, new Vector3(0f, height * 0.5f - 0.5f, 0f), new Vector3(width, height, 0.7f), m.DoorLeaf, true);
+            CreateBlock(PrimitiveType.Cube, "Slab", leaf.transform, new Vector3(0f, height * 0.5f - 0.5f, 0f), new Vector3(width, height, 0.7f), m.BossDoor, true);
             var gate = leaf.AddComponent<Gate>();
             SetVector3(gate, "openOffset", new Vector3(0f, -(height + 0.4f), 0f));
             SetFloat(gate, "duration", 1.8f);
