@@ -65,6 +65,9 @@ namespace Adilet
         private MaterialPropertyBlock _block;
 
         private TestPlayer _held;
+        private CharacterController _body;
+        // После приземления ещё немного проверяем: игрок под телом → проглотить (не «зажимать» без последствий)
+        private float _captureWindow, _captureRadius, _captureHold, _captureTick, _captureSpitForce, _captureSpitUp;
         private float _holdTimer;
         private float _tickTimer;
         private float _tickDamage;
@@ -94,6 +97,7 @@ namespace Adilet
         {
             _boss = GetComponent<BossBrain>();
             _health = GetComponent<Health>();
+            _body = GetComponent<CharacterController>();
             _block = new MaterialPropertyBlock();
             if (bodyPivot != null)
                 _baseScale = bodyPivot.localScale;
@@ -171,6 +175,35 @@ namespace Adilet
             _wobble = 2f;
         }
 
+        /// <summary>
+        /// Слизень приземлился: если игрок под телом — сразу проглотить. Ещё ~0,45 с проверяем снова: если игрок был
+        /// в рывке и остался под телом или его прижало телом — всё равно проглотит. Радиус — не меньше самого тела.
+        /// </summary>
+        public void CaptureOnLanding(float radius, float holdTime, float tickDamage, float spitForce, float spitUp)
+        {
+            _captureRadius = Mathf.Max(radius, BodyReach);
+            _captureHold = holdTime;
+            _captureTick = tickDamage;
+            _captureSpitForce = spitForce;
+            _captureSpitUp = spitUp;
+            _captureWindow = 0.45f;
+            TryCapture(_captureRadius, holdTime, tickDamage, spitForce, spitUp);
+            if (_held != null)
+                _captureWindow = 0f;
+        }
+
+        /// <summary>Докуда тело слизня накрывает игрока: радиус тела + радиус героини с запасом (у куба углы дальше).</summary>
+        private float BodyReach
+        {
+            get
+            {
+                if (_body == null)
+                    return 3.2f;
+                var scale = transform.lossyScale;
+                return _body.radius * Mathf.Max(scale.x, scale.z) + 1.3f;
+            }
+        }
+
         public void TryCapture(float radius, float holdTime, float tickDamage, float spitForce, float spitUp)
         {
             var player = _boss.TargetPlayer;
@@ -240,6 +273,15 @@ namespace Adilet
             // Арену сбросили (R) после смерти — собрать слизня обратно
             if ((_dying || _exploded || DeathFinished) && !_boss.IsDead)
                 RestoreBody();
+
+            if (_captureWindow > 0f)
+            {
+                _captureWindow -= dt;
+                if (_held == null && !_boss.IsDead && !_boss.IsFlying)
+                    TryCapture(_captureRadius, _captureHold, _captureTick, _captureSpitForce, _captureSpitUp);
+                if (_held != null)
+                    _captureWindow = 0f;
+            }
 
             if (_held != null)
                 UpdateHold(dt);
