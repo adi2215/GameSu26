@@ -72,6 +72,7 @@ namespace Isatay.EditorTools
             SetBool(bossArena, "autoStart", false);
             SetBool(bossArena, "showDebugPanel", false);
             SetString(bossArena, "bossTitle", "ИНКУБАТОР");
+            SetBool(bossArena, "showOverlay", false); // полосу босса рисует GameplayHud
             SetFloat(bossArena, "killPlaneY", FloorY - 40f);
             bossSpawn.SetParent(arenaGo.transform, true);
             playerSpawn.SetParent(arenaGo.transform, true);
@@ -104,6 +105,9 @@ namespace Isatay.EditorTools
             SetObject(encounter, "entryGate", gate);
             SetObject(encounter, "landing", bossSpawn);
             SetObject(encounter, "threadMaterial", sm.Thread);
+
+            // Лифт на этаж 3 — круг в центре логова, просыпается после победы
+            BuildFloor02Lift(arenaGo.transform, center, encounter, m);
 
             // Стена логова — кольцо вокруг арены (проход только у врат). По ней карабкается паук (SpiderClimbAttack),
             // и она же не даёт никого скинуть в пропасть

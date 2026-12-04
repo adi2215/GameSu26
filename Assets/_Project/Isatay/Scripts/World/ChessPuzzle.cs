@@ -39,6 +39,13 @@ namespace Isatay
         [SerializeField] private string solvedTitle = "МАТ";
         [SerializeField] private string solvedSubtitle = "Чёрный король пал";
 
+        [Header("Подсказка")]
+        [Tooltip("Сколько секунд героиня у доски ничего не сдвинула — тогда подсвечивается ладья и путь к мату.")]
+        [SerializeField] private float hintDelay = 8f;
+        [SerializeField] private string hintText = "Подсказка: толкай ладью к светящейся клетке";
+        [SerializeField] private string resetHintText = "Подсказка: верни фигуры камнем сброса — и попробуй ладьёй";
+        [SerializeField] private Color hintColor = new(1f, 0.85f, 0.45f);
+
         private TestPlayer _player;
         private Camera _camera;
         private InputAction _move;
@@ -47,6 +54,12 @@ namespace Isatay
         private float _pushTimer;
         private bool _introShown, _blackShown;
         private CharacterController _controller;
+        private float _idleTime, _nextPulse;
+        private bool _hintActive;
+        private ChessPiece _hintPiece;
+        private Vector2Int _hintTarget;
+        private readonly List<GameObject> _hintMarks = new();
+        private Transform _hintDiamond;
 
         /// <summary>Мат поставлен — фигуры больше не двигаются (решена головоломка, когда подобран ключ).</summary>
         public bool IsMated { get; private set; }
@@ -76,6 +89,7 @@ namespace Isatay
 
         public void ResetBoard(bool effects)
         {
+            StopHint();
             foreach (var p in pieces)
             {
                 p.Cell = p.StartCell;
@@ -95,6 +109,7 @@ namespace Isatay
                 return;
 
             ShowIntroWhenNear();
+            UpdateHint();
 
             if (!TryGetPush(out var piece, out var dir, out float lateral))
             {
@@ -135,6 +150,7 @@ namespace Isatay
             }
 
             piece.Cell = target;
+            StopHint();
             piece.SlideTo(CellToWorld(target), slideDuration);
             ImpactVfx.Dust(piece.transform.position, 1.1f, 8);
             TopDownCamera.Shake(0.12f);
@@ -152,6 +168,164 @@ namespace Isatay
                 GameHud.ShowHint(introHint, 6f);
                 _introShown = true;
             }
+        }
+
+        // ------------------------------------------------------------------ подсказка
+
+        private bool PlayerAtBoard()
+        {
+            Vector3 local = transform.InverseTransformPoint(_player.transform.position);
+            float half = Size * cellSize * 0.5f + 3f;
+            return Mathf.Abs(local.x) < half && Mathf.Abs(local.z) < half && Mathf.Abs(local.y) < 3f;
+        }
+
+        /// <summary>Героиня у доски и долго ничего не двигает — подсветить ладью и клетку, где будет мат.</summary>
+        private void UpdateHint()
+        {
+            if (!PlayerAtBoard() || !_player.InputEnabled)
+            {
+                _idleTime = 0f;
+                return;
+            }
+
+            if (!_hintActive)
+            {
+                _idleTime += Time.deltaTime;
+                if (_idleTime >= hintDelay)
+                    StartHint();
+                return;
+            }
+
+            if (_hintPiece == null || _hintPiece.IsMoving)
+                return;
+
+            // Ромб над ладьёй покачивается и крутится, отметки пути и клетки мата пульсируют
+            float pulse = 0.75f + 0.25f * Mathf.Sin(Time.time * 6f);
+            if (_hintDiamond != null)
+            {
+                _hintDiamond.position = _hintPiece.transform.position + Vector3.up * (3.4f + Mathf.Sin(Time.time * 3f) * 0.2f);
+                _hintDiamond.rotation = Quaternion.Euler(45f, Time.time * 120f, 45f);
+            }
+            for (int i = 0; i < _hintMarks.Count; i++)
+                if (_hintMarks[i] != null)
+                {
+                    bool last = i == _hintMarks.Count - 1;
+                    float size = last ? cellSize * 0.8f : 0.45f;
+                    _hintMarks[i].transform.localScale = new Vector3(size * pulse, 0.04f, size * pulse);
+                }
+
+            if (Time.time < _nextPulse)
+                return;
+            _nextPulse = Time.time + 1.1f;
+            Vector3 at = _hintPiece.transform.position;
+            GlowFx.Ring(at + Vector3.up * 0.1f, Vector3.up, 0.6f, 1.9f, hintColor * 2.5f, 0.9f, thick: true);
+            GlowFx.Star(at + Vector3.up * 3.4f, 1.1f, hintColor * 2.5f, 0.8f);
+        }
+
+        /// <summary>Отметки подсказки: ромб над ладьёй, точки по пути и плита на клетке мата (материал подсветки доски).</summary>
+        private void CreateHintMarks()
+        {
+            ClearHintMarks();
+            GameObject Mark(PrimitiveType type, Vector3 position, Vector3 scale)
+            {
+                var go = GameObject.CreatePrimitive(type);
+                Destroy(go.GetComponent<Collider>());
+                go.name = "ChessHint";
+                go.transform.SetParent(transform, true);
+                go.transform.position = position;
+                go.transform.localScale = scale;
+                if (solvedMaterial != null)
+                    go.GetComponent<Renderer>().sharedMaterial = solvedMaterial;
+                go.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                return go;
+            }
+            _hintDiamond = Mark(PrimitiveType.Cube, _hintPiece.transform.position + Vector3.up * 3.4f, Vector3.one * 0.55f).transform;
+
+            Vector2Int step = _hintTarget - _hintPiece.Cell;
+            step = new Vector2Int(System.Math.Sign(step.x), System.Math.Sign(step.y));
+            var cell = _hintPiece.Cell;
+            int guard = 0;
+            while (cell != _hintTarget && guard++ < Size * 2)
+            {
+                cell += step.x != 0 && cell.x != _hintTarget.x ? new Vector2Int(step.x, 0) : new Vector2Int(0, step.y);
+                _hintMarks.Add(Mark(PrimitiveType.Cylinder, CellToWorld(cell) + Vector3.up * 0.06f, new Vector3(0.45f, 0.04f, 0.45f)));
+            }
+        }
+
+        private void ClearHintMarks()
+        {
+            foreach (var go in _hintMarks)
+                if (go != null)
+                    Destroy(go);
+            _hintMarks.Clear();
+            if (_hintDiamond != null)
+                Destroy(_hintDiamond.gameObject);
+            _hintDiamond = null;
+        }
+
+        private void StartHint()
+        {
+            _hintActive = true;
+            _nextPulse = 0f;
+            _hintPiece = FindMatingRook(out _hintTarget);
+            GameHud.ShowHint(_hintPiece != null ? hintText : resetHintText, 6f);
+            if (_hintPiece == null)
+                _hintActive = false; // мата ладьёй нет — только совет сбросить доску, повторим через hintDelay
+            else
+                CreateHintMarks();
+            _idleTime = 0f;
+        }
+
+        private void StopHint()
+        {
+            ClearHintMarks();
+            _hintActive = false;
+            _hintPiece = null;
+            _idleTime = 0f;
+        }
+
+        /// <summary>Белая ладья и ближайшая клетка, куда её можно дотолкать (путь свободен) и где будет мат.</summary>
+        private ChessPiece FindMatingRook(out Vector2Int target)
+        {
+            target = default;
+            ChessPiece rook = null;
+            foreach (var p in pieces)
+                if (p.IsWhite && p.Type == ChessPiece.Kind.Rook)
+                    rook = p;
+            if (rook == null)
+                return null;
+
+            // Клетки, куда ладью можно дотолкать по одной (поиск в ширину по свободным клеткам)
+            var dist = new Dictionary<Vector2Int, int> { [rook.Cell] = 0 };
+            var queue = new Queue<Vector2Int>();
+            queue.Enqueue(rook.Cell);
+            int best = int.MaxValue;
+            bool found = false;
+            while (queue.Count > 0)
+            {
+                var c = queue.Dequeue();
+                if (dist[c] > 0 && dist[c] < best)
+                {
+                    var b = BoardNow();
+                    b[rook.Cell.x, rook.Cell.y] = default;
+                    b[c.x, c.y] = new Sq { Has = true, White = true, Kind = ChessPiece.Kind.Rook };
+                    if (!InCheck(b, true) && IsCheckmate(b, false))
+                    {
+                        best = dist[c];
+                        target = c;
+                        found = true;
+                    }
+                }
+                foreach (var d in RookDirs)
+                {
+                    var n = c + d;
+                    if (!Inside(n) || dist.ContainsKey(n) || PieceAt(n) != null)
+                        continue;
+                    dist[n] = dist[c] + 1;
+                    queue.Enqueue(n);
+                }
+            }
+            return found ? rook : null;
         }
 
         /// <summary>

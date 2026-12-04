@@ -8,7 +8,7 @@ namespace Isatay
     /// если героиня погибнет, босс восстановится только до начала текущей части, а не до полного здоровья.
     /// Работает поверх BossArena (keepBossHealthOnPlayerDeath — здоровье при гибели не сбрасывается):
     /// после сброса арены доливает здоровье до отметки. Полный сброс (R) — снова с полного.
-    /// Отметки рисуются на полосе босса BossArena (600 px по центру сверху).
+    /// Отметки рисуются на полосе босса (GameplayHud Адилета, иначе BossArena).
     /// </summary>
     [RequireComponent(typeof(BossBrain))]
     public class BossCheckpoints : MonoBehaviour
@@ -72,6 +72,31 @@ namespace Isatay
         }
 
         private static Texture2D _white;
+        private GameplayHud _gameplayHud;
+        private bool _hudSearched;
+
+        /// <summary>
+        /// Полоса здоровья босса на экране: у GameplayHud Адилета (сверху по центру, под именем),
+        /// если его нет — у BossArena. Геометрия повторяет их OnGUI.
+        /// </summary>
+        private Rect BarRect()
+        {
+            if (!_hudSearched)
+            {
+                _gameplayHud = FindAnyObjectByType<GameplayHud>();
+                _hudSearched = true;
+            }
+            if (_gameplayHud != null && _gameplayHud.isActiveAndEnabled)
+            {
+                float s = Mathf.Max(0.5f, Screen.height / 1080f);
+                float w = Mathf.Min(760f * s, Screen.width * 0.62f);
+                var outer = new Rect((Screen.width - w) * 0.5f, 52f * s, w, 20f * s);
+                float border = Mathf.Max(1f, 2f * s) + 1f;
+                return new Rect(outer.x + border, outer.y, outer.width - border * 2f, outer.height);
+            }
+            float width = Mathf.Min(600f, Screen.width - 40f);
+            return new Rect((Screen.width - width) * 0.5f, 18f, width, 18f);
+        }
 
         private void OnGUI()
         {
@@ -83,9 +108,9 @@ namespace Isatay
             if (_white == null)
                 _white = Texture2D.whiteTexture;
 
-            // Та же геометрия, что у полосы BossArena
-            float width = Mathf.Min(600f, Screen.width - 40f);
-            var bar = new Rect((Screen.width - width) * 0.5f, 18f, width, 18f);
+            if (GameHud.LetterboxOn)
+                return;
+            Rect bar = BarRect();
             float step = _health.Max / segments;
             for (int i = 1; i < segments; i++)
             {
