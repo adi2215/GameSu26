@@ -412,7 +412,14 @@ namespace Adilet.EditorTools
                 var corbel = CreateBlock(PrimitiveType.Cube, "Corbel", root, new Vector3(x, F3BalconyY - 4.5f, balconyStart + 3f), new Vector3(1.6f, 9f, 1.6f), w.Pillar, false);
                 corbel.transform.rotation = Quaternion.Euler(-30f, 0f, 0f);
             }
-            CreateBlock(PrimitiveType.Cube, "PathGlow", root, new Vector3(0f, F3BalconyY + 0.04f, balconyZ), new Vector3(0.14f, 0.08f, balconyDepth - 1f), w.Glow, false);
+            // Белая дорожка от лифта к двери (и дальше по коридору — в свет)
+            var whitePath = PS1("M_F3_WhitePath", new Color(0.97f, 0.97f, 1f), w.Floor.GetTexture("_BaseMap") as Texture2D, 0.25f, 0f,
+                new Color(0.42f, 0.42f, 0.46f), snap: 0f);
+            CreateBlock(PrimitiveType.Cube, "WhitePath", root, new Vector3(0f, F3BalconyY + 0.005f, (outerFace + balconyEnd + 1.2f) * 0.5f),
+                new Vector3(6f, 0.02f, balconyEnd + 1.2f - outerFace), whitePath, false);
+            foreach (float x in new[] { -3.05f, 3.05f })
+                CreateBlock(PrimitiveType.Cube, "WhitePathEdge", root, new Vector3(x, F3BalconyY + 0.02f, (outerFace + balconyEnd + 1.2f) * 0.5f),
+                    new Vector3(0.1f, 0.04f, balconyEnd + 1.2f - outerFace), w.Glow, false);
             CreateBlock(PrimitiveType.Cube, "Dock", root, new Vector3(0f, F3BalconyY - 0.2f, balconyEnd + 0.5f), new Vector3(6.6f, 0.4f, 1.4f), w.Floor, true);
             Rail(root, new Vector3(-3.6f, F3BalconyY, balconyEnd + 0.2f), new Vector3(-3.6f, F3BalconyY, balconyEnd + 1.2f));
             Rail(root, new Vector3(3.6f, F3BalconyY, balconyEnd + 0.2f), new Vector3(3.6f, F3BalconyY, balconyEnd + 1.2f));
@@ -422,7 +429,7 @@ namespace Adilet.EditorTools
             float corridorLength = innerFace - corridorEnd;
             float corridorZ = (innerFace + corridorEnd) * 0.5f;
             CreateBlock(PrimitiveType.Cube, "InnerFloor", root, new Vector3(0f, F3BalconyY - 0.25f, (corridorEnd + outerFace + 0.2f) * 0.5f),
-                new Vector3(corridorHalf * 2f, 0.5f, outerFace + 0.2f - corridorEnd), w.Floor, true);
+                new Vector3(corridorHalf * 2f, 0.5f, outerFace + 0.2f - corridorEnd), whitePath, true);
             foreach (float sign in new[] { -1f, 1f })
                 CreateBlock(PrimitiveType.Cube, "Corridor_" + (sign < 0f ? "W" : "E"), root, new Vector3(sign * (corridorHalf + 0.3f), F3BalconyY + doorHeight * 0.5f, corridorZ),
                     new Vector3(0.6f, doorHeight, corridorLength), w.Wall, true);
@@ -461,8 +468,9 @@ namespace Adilet.EditorTools
                 new Vector3(corridorHalf * 2f, doorHeight, 0.3f), w.DoorLight, false);
             var spill = new GameObject("LightSpill").transform;
             spill.SetParent(root, false);
-            spill.position = new Vector3(0f, F3BalconyY + 0.03f, innerFace);
-            spill.localScale = new Vector3(doorHalf * 2f, 0.06f, balconyEnd - innerFace - 2f);
+            // Свет растекается от самого источника в конце коридора — по коридору и балкону
+            spill.position = new Vector3(0f, F3BalconyY + 0.03f, corridorEnd + 0.6f);
+            spill.localScale = new Vector3(doorHalf * 2f, 0.06f, balconyEnd - corridorEnd - 2.6f);
             CreateBlock(PrimitiveType.Cube, "Light", spill, new Vector3(0f, 0f, 0.5f), Vector3.one, w.DoorLight, false);
 
             refs.Walk = CreateMarker("WalkPoint", root, new Vector3(0f, F3BalconyY, outerFace + 8.5f), Quaternion.identity);
