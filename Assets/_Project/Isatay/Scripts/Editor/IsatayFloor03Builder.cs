@@ -49,24 +49,18 @@ namespace Isatay.EditorTools
         // Лифт этажа 2 и перенос
         // =====================================================================
 
-        /// <summary>Круг лифта: тёмный диск с рунами и светящимся ободом (одинаковый на этаже 2 и на причале этажа 3).</summary>
+        /// <summary>
+        /// Круг лифта — каменная чаша (модель SM_Lift, префаб IsatayLiftMenu), одинаковая на этаже 2 и на причале этажа 3.
+        /// lights — светящиеся швы (Lift_Glow): на этаже 2 гаснут, пока лифт спит.
+        /// </summary>
         private static GameObject BuildLiftCar(string name, Vector3 top, Mats m, out GameObject lights)
         {
-            var car = new GameObject(name);
-            car.transform.position = top;
-            CreateBlock(PrimitiveType.Cylinder, "Disc", car.transform, new Vector3(0f, -0.13f, 0f),
-                new Vector3(LiftCarRadius * 2f, 0.15f, LiftCarRadius * 2f), m.FloorDark, true);
-            CreateBlock(PrimitiveType.Cylinder, "Inlay", car.transform, new Vector3(0f, 0.025f, 0f),
-                new Vector3(LiftCarRadius * 1.5f, 0.005f, LiftCarRadius * 1.5f), m.Floor, false);
-            lights = new GameObject("Lights");
-            lights.transform.SetParent(car.transform, false);
-            RuneRing(lights.transform, LiftCarRadius * 0.55f, 8, 0.6f, m);
-            for (int i = 0; i < 16; i++)
+            var car = IsatayLiftMenu.Place(name, top, out lights);
+            if (lights == null)
             {
-                float a = (i + 0.5f) * Mathf.PI * 2f / 16f;
-                var seg = CreateBlock(PrimitiveType.Cube, "Rim_" + i, lights.transform, Dir(a) * (LiftCarRadius - 0.2f) + Vector3.up * 0.04f,
-                    new Vector3(0.7f, 0.04f, 0.1f), m.Glow, false);
-                seg.transform.localRotation = Quaternion.Euler(0f, a * Mathf.Rad2Deg, 0f);
+                // Модели нет — хотя бы пустой объект, чтобы лифт работал
+                lights = new GameObject("Lights");
+                lights.transform.SetParent(car.transform, false);
             }
             return car;
         }
@@ -74,7 +68,7 @@ namespace Isatay.EditorTools
         /// <summary>Этаж 2: круг лифта в центре логова, спит до победы над Инкубатором.</summary>
         private static void BuildFloor02Lift(Transform parent, Vector3 arenaCenter, SpiderEncounter encounter, Mats m)
         {
-            var car = BuildLiftCar("LiftCar", arenaCenter + Vector3.up * 0.03f, m, out var lights);
+            var car = BuildLiftCar("LiftCar", arenaCenter + Vector3.up * Floor03Link.LiftCarTop, m, out var lights);
             car.transform.SetParent(parent, true);
             var rb = car.AddComponent<Rigidbody>();
             rb.isKinematic = true;
@@ -389,7 +383,7 @@ namespace Isatay.EditorTools
                 var glow = CreateBlock(PrimitiveType.Cube, "DockGlow_" + i, dock, Dir(a) * 6.3f + Vector3.up * 0.02f, new Vector3(0.9f, 0.04f, 0.1f), m.Glow, false);
                 glow.transform.localRotation = Quaternion.Euler(0f, a * Mathf.Rad2Deg, 0f);
             }
-            var disc = BuildLiftCar("LiftDockDisc", lift + Vector3.up * 0.03f, m, out _);
+            var disc = BuildLiftCar("LiftDockDisc", lift + Vector3.up * Floor03Link.LiftCarTop, m, out _);
             disc.transform.SetParent(dock, true);
             dockDisc = disc;
 

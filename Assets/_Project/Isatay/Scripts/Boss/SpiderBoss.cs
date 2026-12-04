@@ -393,6 +393,69 @@ namespace Isatay
             }
         }
 
+        /// <summary>
+        /// Сбита часть здоровья (BossCheckpoints): из сот по очереди вырывается доля душ (их всего / parts).
+        /// pickups из них падают на пол — их можно забрать прямо в бою; остальные улетают свободными.
+        /// </summary>
+        public void ReleaseSegmentSouls(int parts, int pickups = 2)
+        {
+            if (_dying)
+                return;
+            var caged = new List<CagedSoul>();
+            foreach (var soul in souls)
+                if (soul != null && !soul.IsFree)
+                    caged.Add(soul);
+            int count = Mathf.Min(caged.Count, Mathf.Max(1, souls.Length / Mathf.Max(1, parts)));
+            if (count <= 0)
+                return;
+            for (int i = caged.Count - 1; i > 0; i--)
+            {
+                int j = Random.Range(0, i + 1);
+                (caged[i], caged[j]) = (caged[j], caged[i]);
+            }
+            StartCoroutine(SegmentSoulsRoutine(caged.GetRange(0, count), Mathf.Min(pickups, count)));
+        }
+
+        private IEnumerator SegmentSoulsRoutine(List<CagedSoul> escaping, int pickups)
+        {
+            // Всё брюшко вздрагивает и вспыхивает, души в сотах бьются
+            Roar(0.7f);
+            GlowPulse(2.5f);
+            GlowFx.Ring(AbdomenCenter, Vector3.up, 1f, 7f, glassGlow * 2.5f, 0.6f, thick: true);
+            if (soulMotes != null)
+                soulMotes.Emit(20);
+            yield return new WaitForSeconds(0.25f);
+
+            int dropped = 0;
+            for (int i = 0; i < escaping.Count; i++)
+            {
+                if (_dying)
+                    yield break;   // добьют в смерти
+                var soul = escaping[i];
+                // Падающие вперемешку с улетающими: 2-я, 4-я…
+                bool drop = dropped < pickups && (i % 2 == 1 || escaping.Count - i <= pickups - dropped);
+                if (drop)
+                    dropped++;
+                Vector3 home = Vector3.zero;
+                if (drop)
+                {
+                    float a = Random.Range(0f, 360f) * Mathf.Deg2Rad;
+                    home = transform.position + new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a)) * Random.Range(4.5f, 6.5f);
+                    if (HasWalls)
+                    {
+                        Vector3 d = home - ArenaCenter;
+                        d.y = 0f;
+                        if (d.magnitude > wallRadius - 3f)
+                            home = ArenaCenter + d.normalized * (wallRadius - 3f);
+                    }
+                    home.y = FloorY + 1.2f;
+                }
+                soul.Escape(home, 0f, drop, windup: 0.6f, flightTime: drop ? 0.95f : 1.15f);
+                _glassBoost = Mathf.Max(_glassBoost, 1.2f);
+                yield return new WaitForSeconds(0.22f);
+            }
+        }
+
         /// <summary>Вспышка внутренней стенки брюшка (выводок, лечение).</summary>
         public void GlowPulse(float amount)
         {
@@ -723,7 +786,11 @@ namespace Isatay
             yield return new WaitForSeconds(0.5f);
 
             // Соты лопаются по кругу — сверху вниз, вперемешку
-            var order = new List<CagedSoul>(souls);
+            // Только те, что ещё в сотах (часть вырвалась на отметках здоровья)
+            var order = new List<CagedSoul>();
+            foreach (var soul in souls)
+                if (soul != null && !soul.IsFree)
+                    order.Add(soul);
             for (int i = order.Count - 1; i > 0; i--)
             {
                 int j = Random.Range(0, i + 1);

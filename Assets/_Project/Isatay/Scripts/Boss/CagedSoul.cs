@@ -79,6 +79,7 @@ namespace Isatay
         /// <summary>Вернуть душу в клетку (сброс арены).</summary>
         public void Restore()
         {
+            StopAllCoroutines();
             IsFree = false;
             _agitation = 0f;
             BuildSprite();
@@ -114,47 +115,210 @@ namespace Isatay
         /// Душа ослабла и не улетает: выпадает из брюшка на пол (home) и остаётся там призраком,
         /// которого героиня может забрать (Adilet.SoulPickup — +1 душа в копилку SoulBank).
         /// </summary>
-        public void Drop(Vector3 home, float delay, float flightTime = 0.8f)
+        public void Drop(Vector3 home, float delay, float flightTime = 0.8f) => Escape(home, delay, true, 0.25f, flightTime);
+
+        /// <summary>
+        /// Вырваться из соты с анимацией: душа прижимается к стенке и дрожит (накал), сота трескается вспышкой,
+        /// душа кометой со светящимся хвостом вылетает по спирали. drop — дугой падает на пол в home и становится
+        /// призраком-подбиралкой (SoulPickup); иначе взмывает вверх и улетает свободным призраком.
+        /// </summary>
+        public void Escape(Vector3 home, float delay, bool drop, float windup = 0.55f, float flightTime = 1f)
         {
             if (IsFree)
                 return;
             IsFree = true;
-            StartCoroutine(DropRoutine(home, delay, flightTime));
+            BuildSprite();
+            StartCoroutine(EscapeRoutine(home, delay, drop, windup, flightTime));
         }
 
-        private IEnumerator DropRoutine(Vector3 home, float delay, float flightTime)
-        {
-            if (delay > 0f)
-                yield return new WaitForSeconds(delay);
-            Vector3 from = _sprite != null ? _sprite.position : transform.position;
-            ImpactVfx.Hit(from, transform.TransformDirection(outwardLocal).normalized, new Color(0.55f, 0.95f, 1f), 8);
+        private static readonly Color SoulGlow = new(0.6f, 0.95f, 1f);
 
-            // Спрайт вырывается из брюшка и дугой летит на пол
-            if (_sprite != null)
+        private IEnumerator EscapeRoutine(Vector3 home, float delay, bool drop, float windup, float flightTime)
+        {
+            if (_camera == null)
+                _camera = Camera.main;
+            if (_sprite == null)
+                yield break;
+            Vector3 baseScale = Vector3.one * (HeadRadius * size);
+            Vector3 outwardL = outwardLocal.sqrMagnitude > 0.001f ? outwardLocal.normalized : Vector3.up;
+
+            // Пока ждёт очереди — мечется
+            for (float t = 0f; t < delay; t += Time.deltaTime)
             {
-                _sprite.SetParent(null, true);
-                for (float t = 0f; t < 1f;)
-                {
-                    t = Mathf.Min(1f, t + Time.deltaTime / flightTime);
-                    _sprite.position = Vector3.Lerp(from, home, t) + Vector3.up * (Mathf.Sin(t * Mathf.PI) * 2.5f);
-                    if (_camera != null)
-                        _sprite.rotation = _camera.transform.rotation * Quaternion.Euler(0f, 0f, t * 360f);
-                    yield return null;
-                }
-                Destroy(_sprite.gameObject);
-                _sprite = null;
-                _renderer = null;
+                _sprite.localPosition += Random.insideUnitSphere * 0.02f;
+                FaceCamera(Mathf.Sin(Time.time * 14f + _seed) * 10f);
+                yield return null;
             }
 
-            GlowFx.Ring(home, Vector3.up, 0.2f, 1.4f, new Color(0.7f, 0.95f, 1f) * 2f, 0.4f);
-            ImpactVfx.Hit(home, Vector3.up, new Color(0.7f, 0.95f, 1f), 8);
+            // 1. Накал: прижимается к стенке соты, дрожь и свечение нарастают
+            Vector3 fromLocal = _sprite.localPosition;
+            Vector3 exitLocal = outwardL * 0.25f;
+            float nextSpark = 0f;
+            for (float t = 0f; t < windup; t += Time.deltaTime)
+            {
+                float k = t / windup;
+                float e = k * k;
+                _sprite.localPosition = Vector3.Lerp(fromLocal, exitLocal, 1f - (1f - k) * (1f - k))
+                                        + Random.insideUnitSphere * (0.03f + 0.09f * e);
+                float pulse = 1f + 0.22f * e * Mathf.Sin(t * 38f);
+                _sprite.localScale = new Vector3(baseScale.x * pulse, baseScale.y * (2f - pulse), baseScale.z);
+                FaceCamera(Mathf.Sin(t * 30f + _seed) * 14f * e);
+                SetLook(Color.Lerp(tint, Color.white, 0.5f * e) * (1f + 0.25f * e), open: 1f, sway: Mathf.Sin(t * 25f) * e);
+                if (t >= nextSpark)
+                {
+                    nextSpark = t + 0.09f;
+                    GlowFx.Glow(_sprite.position, 0.3f + 0.3f * e, SoulGlow * (0.25f + 0.45f * e), 0.18f);
+                }
+                yield return null;
+            }
+
+            // 2. Сота трескается
+            Vector3 p = _sprite.position;
+            Vector3 outward = transform.TransformDirection(outwardL).normalized;
+            ImpactVfx.Hit(p, outward, SoulGlow, 12);
+            GlowFx.Star(p, 1.3f, SoulGlow * 2.2f, 0.32f, spin: 120f, angle: Random.Range(0f, 90f));
+            GlowFx.Ring(p, outward, 0.1f, 1.4f, SoulGlow * 2.5f, 0.35f, thick: true);
+            GlowFx.Glow(p, 0.9f, SoulGlow * 0.7f, 0.2f);
+            TopDownCamera.Shake(0.12f);
+
+            // 3. Полёт кометой: квадратичная дуга, спираль вокруг пути, хвост из огоньков, вытягивание по скорости
+            _sprite.SetParent(null, true);
+            // Камера сверху-сзади: вылет вбок и к зрителю, а не вверх-назад за край кадра
+            Vector3 side = Flat(outward);
+            if (_camera != null)
+                side = Flat(side + Flat(-_camera.transform.forward) * 0.8f);
+            Vector3 end = drop ? home : p + side * 4f + Vector3.up * 1.6f;
+            Vector3 control = drop
+                ? p + side * 2f + Vector3.up * 3f
+                : p + side * 2.5f + Vector3.up * 2.4f;
+            baseScale *= 1.35f;   // в полёте крупнее — читается на экране
+            float spin = (Random.value < 0.5f ? -1f : 1f) * Random.Range(540f, 760f);
+            Vector3 previous = p;
+            float nextTrail = 0f;
+            for (float t = 0f; t < 1f;)
+            {
+                t = Mathf.Min(1f, t + Time.deltaTime / flightTime);
+                // быстро вылетает, у цели притормаживает (для падения — наоборот, разгон вниз)
+                float u = drop ? Mathf.SmoothStep(0f, 1f, t) : 1f - (1f - t) * (1f - t) * (1f - t);
+                Vector3 path = Bezier(p, control, end, u);
+                Vector3 offset = Vector3.zero;
+                if (_camera != null)
+                {
+                    float a = u * spin * Mathf.Deg2Rad;
+                    float r = 0.55f * Mathf.Sin(u * Mathf.PI);
+                    offset = (_camera.transform.right * Mathf.Cos(a) + _camera.transform.up * Mathf.Sin(a)) * r;
+                }
+                Vector3 position = path + offset;
+                Vector3 velocity = (position - previous) / Mathf.Max(Time.deltaTime, 0.0001f);
+                previous = position;
+                _sprite.position = position;
+
+                // Вытянуть вдоль скорости (в плоскости экрана) — макушкой вперёд
+                float speed01 = Mathf.Clamp01(velocity.magnitude / 18f);
+                float angle = 0f;
+                if (_camera != null && velocity.sqrMagnitude > 0.01f)
+                {
+                    var cam = _camera.transform;
+                    angle = Mathf.Atan2(-Vector3.Dot(velocity, cam.right), Vector3.Dot(velocity, cam.up)) * Mathf.Rad2Deg;
+                }
+                FaceCamera(Mathf.LerpAngle(0f, angle, speed01));
+                _sprite.localScale = new Vector3(baseScale.x * (1f - 0.15f * speed01), baseScale.y * (1f + 0.3f * speed01), baseScale.z);
+                SetLook(Color.Lerp(tint, Color.white, 0.35f * (1f - t)), open: Mathf.Lerp(0.55f, 1f, t), sway: speed01 * 0.6f);
+
+                if (t >= nextTrail)
+                {
+                    nextTrail = t + 0.035f;
+                    GlowFx.Glow(position, 0.4f * (1f - 0.4f * t), SoulGlow * 0.5f, 0.35f);
+                    if (Random.value < 0.35f)
+                        GlowFx.Star(position, 0.3f, SoulGlow * 1.6f, 0.25f, spin: 200f);
+                }
+                yield return null;
+            }
+
+            if (drop)
+            {
+                // 4а. Приземление: сплющилась, отпружинила
+                GlowFx.Ring(home + Vector3.down * 1.1f, Vector3.up, 0.2f, 1.6f, SoulGlow * 2f, 0.45f);
+                ImpactVfx.Hit(home, Vector3.up, SoulGlow, 8);
+                ImpactVfx.Dust(home + Vector3.down * 1.1f, 0.9f, 6);
+                for (float t = 0f; t < 0.35f; t += Time.deltaTime)
+                {
+                    float k = t / 0.35f;
+                    float squash = Mathf.Exp(-6f * k) * Mathf.Cos(k * 18f) * 0.45f;
+                    float shrink = Mathf.Lerp(1f, 1f / 1.35f, k);   // к обычному размеру призрака
+                    _sprite.localScale = new Vector3(baseScale.x * (1f + squash), baseScale.y * (1f - squash), baseScale.z) * shrink;
+                    _sprite.position = home + Vector3.down * (squash * 0.2f);
+                    FaceCamera(0f);
+                    SetLook(tint, open: 1f, sway: squash);
+                    yield return null;
+                }
+            }
+            else
+            {
+                // 4б. Свободна: вспышка и дальше летит уже настоящим призраком
+                GlowFx.Star(end, 0.9f, SoulGlow * 3f, 0.3f);
+                GlowFx.Ring(end, Vector3.up, 0.1f, 1f, SoulGlow * 2f, 0.3f);
+            }
+
+            Destroy(_sprite.gameObject);
+            _sprite = null;
+            _renderer = null;
             if (ghostTemplate == null)
                 yield break;
-            var ghost = Instantiate(ghostTemplate, home, Quaternion.identity);
-            ghost.name = "FallenSoul";
-            if (ghost.GetComponent<SoulPickup>() == null)
-                ghost.AddComponent<SoulPickup>();
-            ghost.SetActive(true);
+            var ghost = Instantiate(ghostTemplate, end, Quaternion.identity);
+            if (drop)
+            {
+                ghost.name = "FallenSoul";
+                if (ghost.GetComponent<SoulPickup>() == null)
+                    ghost.AddComponent<SoulPickup>();
+                ghost.SetActive(true);
+            }
+            else
+            {
+                ghost.name = "FreedSoul";
+                ghost.SetActive(true);
+                if (ghost.TryGetComponent<Ghost>(out var g))
+                    g.Release(0f);
+            }
+        }
+
+        private static Vector3 Bezier(Vector3 a, Vector3 b, Vector3 c, float t)
+        {
+            float s = 1f - t;
+            return s * s * a + 2f * s * t * b + t * t * c;
+        }
+
+        private static Vector3 Flat(Vector3 v)
+        {
+            v.y = 0f;
+            return v.sqrMagnitude > 0.001f ? v.normalized : Vector3.forward;
+        }
+
+        private void FaceCamera(float roll)
+        {
+            if (_camera == null)
+                _camera = Camera.main;
+            if (_camera != null && _sprite != null)
+                _sprite.rotation = _camera.transform.rotation * Quaternion.Euler(0f, 0f, roll);
+        }
+
+        private void SetLook(Color color, float open, float sway)
+        {
+            if (_renderer == null)
+                return;
+            _renderer.GetPropertyBlock(_block);
+            _block.SetColor(ColorId, color);
+            _block.SetFloat(PhaseId, _seed);
+            _block.SetVector(LookId, new Vector4(0f, -0.04f, open, 1f));
+            _block.SetVector(MotionId, new Vector4(sway, _flip, sway * 1.3f, 0f));
+            _renderer.SetPropertyBlock(_block);
+        }
+
+        private void OnDestroy()
+        {
+            // Душа в полёте уже не дочерняя — не оставлять её висеть
+            if (_sprite != null && _sprite.parent != transform)
+                Destroy(_sprite.gameObject);
         }
 
         private void LateUpdate()

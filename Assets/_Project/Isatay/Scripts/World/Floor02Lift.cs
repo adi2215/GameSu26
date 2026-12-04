@@ -120,7 +120,7 @@ namespace Isatay
             ImpactVfx.Ring(start, 4f, 0.6f);
             TopDownCamera.Shake(0.4f);
 
-            float height = Floor03Link.FloorY - start.y;
+            float height = Floor03Link.FloorY + Floor03Link.LiftCarTop - start.y; // ровно на место круга причала
             float duration = Mathf.Max(4f, height / speed * 1.4f);
             int line = 0;
             float nextDust = 0f;
