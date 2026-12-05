@@ -43,6 +43,8 @@ namespace Isatay
 
         private LiftState _state;
         private TestPlayer _player;
+        private Transform _arrow;
+        private Vector3 _arrowBase;
 
         protected override bool CanInteract => _state == LiftState.Ready;
         protected override Vector3 InteractionPoint => car != null ? car.position : transform.position;
@@ -67,6 +69,91 @@ namespace Isatay
             if (_state == LiftState.Locked && encounter != null && encounter.Won && Player != null && Player.InputEnabled)
                 Unlock();
             base.Update();
+            UpdateArrow();
+        }
+
+        /// <summary>Стрелка «сюда» над кругом, как у лифта этажа 1: светится, покачивается и вращается,
+        /// пока лифт ждёт героиню; прячется, когда героиня стоит в круге.</summary>
+        private void UpdateArrow()
+        {
+            bool show = _state == LiftState.Ready && car != null && !PlayerOnCar();
+            if (show && _arrow == null)
+                BuildArrow();
+            if (_arrow == null)
+                return;
+            if (_arrow.gameObject.activeSelf != show)
+                _arrow.gameObject.SetActive(show);
+            if (!show)
+                return;
+            _arrow.localPosition = _arrowBase + Vector3.up * (Mathf.Sin(Time.time * 2.2f) * 0.35f);
+            _arrow.Rotate(0f, 90f * Time.deltaTime, 0f, Space.Self);
+        }
+
+        private bool PlayerOnCar()
+        {
+            if (Player == null)
+                return false;
+            Vector3 local = car.InverseTransformPoint(Player.transform.position);
+            return local.y > -0.5f && local.y < 2.5f && new Vector2(local.x, local.z).magnitude <= 2.2f;
+        }
+
+        private void BuildArrow()
+        {
+            var root = new GameObject("ReadyArrow");
+            _arrow = root.transform;
+            _arrow.SetParent(car, false);
+            _arrowBase = Vector3.up * 3.6f;
+            _arrow.localPosition = _arrowBase;
+            var material = ArrowMaterial();
+
+            // Остриё вниз: четырёхгранная пирамида + стержень
+            var head = new GameObject("Head");
+            head.transform.SetParent(_arrow, false);
+            head.AddComponent<MeshFilter>().sharedMesh = PyramidMesh(1.1f, 0.9f);
+            head.AddComponent<MeshRenderer>().sharedMaterial = material;
+            head.transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
+
+            var shaft = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Destroy(shaft.GetComponent<Collider>());
+            shaft.name = "Shaft";
+            shaft.transform.SetParent(_arrow, false);
+            shaft.transform.localPosition = Vector3.up * 1.35f;
+            shaft.transform.localScale = new Vector3(0.36f, 0.9f, 0.36f);
+            shaft.transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
+            shaft.GetComponent<Renderer>().sharedMaterial = material;
+        }
+
+        private Material ArrowMaterial()
+        {
+            // Берём светящийся материал рун круга — он уже есть в сцене и в билде
+            foreach (var go in sleepingLights)
+            {
+                if (go == null)
+                    continue;
+                var renderer = go.GetComponentInChildren<Renderer>(true);
+                if (renderer != null && renderer.sharedMaterial != null)
+                    return renderer.sharedMaterial;
+            }
+            var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+            var material = new Material(shader);
+            material.color = glowColor;
+            return material;
+        }
+
+        private static Mesh PyramidMesh(float width, float height)
+        {
+            float h = width * 0.5f;
+            var apex = Vector3.zero;                       // остриё внизу
+            var a = new Vector3(-h, height, -h);
+            var b = new Vector3(h, height, -h);
+            var c = new Vector3(h, height, h);
+            var d = new Vector3(-h, height, h);
+            var mesh = new Mesh { name = "ArrowHead" };
+            mesh.vertices = new[] { apex, b, a, apex, c, b, apex, d, c, apex, a, d, a, b, c, a, c, d };
+            mesh.triangles = new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 };
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         public void Unlock()

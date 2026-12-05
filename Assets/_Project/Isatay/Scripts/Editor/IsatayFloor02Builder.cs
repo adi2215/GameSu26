@@ -878,18 +878,18 @@ namespace Isatay.EditorTools
                 }
             }
 
-            Cluster("Souls_Bridge", new Vector3(-1.2f, FloorY, 40f), 3); // в 6.5 м от точки прибытия
-            Cluster("Souls_Center_W", PlatformCenter + new Vector3(-9f, 0f, 5f), 5);
-            Cluster("Souls_Center_E", PlatformCenter + new Vector3(9f, 0f, -6f), 4);
+            Cluster("Souls_Bridge", new Vector3(-1.2f, FloorY, 40f), 2); // в 6.5 м от точки прибытия
+            Cluster("Souls_Center_W", PlatformCenter + new Vector3(-9f, 0f, 5f), 2);
+            Cluster("Souls_Center_E", PlatformCenter + new Vector3(9f, 0f, -6f), 2);
             // Кучка на каждой дальней платформе — манят свернуть в развилку
             foreach (var pad in Pads)
             {
                 if (pad.Decor == Decor.Fork || pad.Decor == Decor.CentralRunes || pad.Decor == Decor.Arena)
                     continue;
                 if (pad.Decor == Decor.Puzzle)
-                    Cluster("Souls_" + pad.Name, pad.Center + new Vector3(9.5f, 0f, 0f), 4); // сбоку от доски
+                    Cluster("Souls_" + pad.Name, pad.Center + new Vector3(9.5f, 0f, 0f), 2); // сбоку от доски
                 else
-                    Cluster("Souls_" + pad.Name, pad.Center + new Vector3(1.5f, 0f, 1.5f), pad.Radius < 5f ? 3 : 4);
+                    Cluster("Souls_" + pad.Name, pad.Center + new Vector3(1.5f, 0f, 1.5f), 2);
             }
         }
 
