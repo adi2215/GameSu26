@@ -103,19 +103,9 @@ namespace Isatay.EditorTools
             so.FindProperty("radius").floatValue = 5.5f;      // мировые метры, от центра великана
             so.FindProperty("lookAtDistance").floatValue = 14f;
             so.FindProperty("visual").objectReferenceValue = visual;
-            SetLines(so.FindProperty("lines"), new[]
-            {
-                "Ш-ш-ш... Ветер принёс путницу. Давно он не приносил ничего живого.",
-                "Я Флюгер. Стою здесь так долго, что забыл, куда смотрел в самом начале.",
-                "Стрела над моей головой ловит ветер. Крест — помнит стороны света. Иногда они спорят.",
-                "На востоке, за мостами, — каменная доска. Белым нужен всего один ход, чтобы чёрный король пал. Фигуры тяжёлые, но поддаются, если толкать.",
-                "Поставишь мат — и печать на южных вратах спадёт.",
-                "За южными вратами ждёт Страж этажа. Ветер оттуда холодный... Не спеши."
-            });
-            SetLines(so.FindProperty("repeatLines"), new[]
-            {
-                "Смотри на мою стрелу — она знает дорогу. Сейчас к доске, а после мата — к Стражу."
-            });
+            // Тексты — в одном месте (StoryText); те же реплики подставляются и в уже собранную сцену при запуске
+            SetLines(so.FindProperty("lines"), StoryText.FlyugerLines);
+            SetLines(so.FindProperty("repeatLines"), StoryText.FlyugerRepeat);
             so.ApplyModifiedPropertiesWithoutUndo();
 
             var vane = root.AddComponent<Weathervane>();
