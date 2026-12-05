@@ -507,8 +507,9 @@ namespace Adilet
 
             float y = Screen.height * 0.36f;
             var titleRect = new Rect(0f, y, Screen.width, 120f * scale);
-            GUI.Label(Offset(titleRect, 4f * scale), Spaced(_title, spread), Shadowed(_titleStyle));
-            GUI.Label(titleRect, Spaced(_title, spread), _titleStyle);
+            // Разрядка плавная (по буквам), а не пробелами — иначе надпись прыгает при смене числа пробелов.
+            TrackedText.Spaced(Offset(titleRect, 4f * scale), _title, Shadowed(_titleStyle), spread);
+            TrackedText.Spaced(titleRect, _title, _titleStyle, spread);
 
             if (!string.IsNullOrEmpty(_subtitle))
             {

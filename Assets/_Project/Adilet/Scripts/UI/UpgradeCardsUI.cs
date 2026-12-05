@@ -271,8 +271,8 @@ namespace Adilet
             GUI.color = new Color(1f, 1f, 1f, alpha);
             float spread = Mathf.Lerp(0.5f, 1f, Mathf.Clamp01(t / 1.2f));
             var headerRect = new Rect(0f, Screen.height * 0.1f, Screen.width, 90f * scale);
-            GUI.Label(Offset(headerRect, 3f * scale), Spaced(_header, spread), Shadow(_headerStyle));
-            GUI.Label(headerRect, Spaced(_header, spread), _headerStyle);
+            TrackedText.Spaced(Offset(headerRect, 3f * scale), _header, Shadow(_headerStyle), spread);
+            TrackedText.Spaced(headerRect, _header, _headerStyle, spread);
             var subRect = new Rect(0f, headerRect.yMax, Screen.width, 40f * scale);
             string sub = _picked >= 0 ? "Дар принят" : _subheader + "   ·   1 / 2 / 3   ·   мышь";
             GUI.Label(subRect, sub, _subStyle);
