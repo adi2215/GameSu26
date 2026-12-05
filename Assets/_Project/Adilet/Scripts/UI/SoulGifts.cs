@@ -7,7 +7,8 @@ namespace Adilet
     /// «Дар душ»: когда в копилке (SoulBank) набралось NextCost душ, по Tab открываются три карточки улучшений
     /// (UpgradeCardsUI) — выбранная сразу применяется (RunUpgrades.Take), души тратятся.
     /// Нельзя в бою с боссом, в диалоге и в катсцене — тогда подсказка, почему.
-    /// Когда душ впервые хватает на дар — подсказка «[Tab] — Дар душ».
+    /// Когда душ впервые хватает на дар (и можно открыть: не в бою, не в диалоге и не в катсцене) — обучение:
+    /// большая подсказка посреди экрана «TAB — ДАР ДУШ» (как у Q), до нажатия или ~9 с; дальше — короткая подсказка.
     /// </summary>
     public class SoulGifts : MonoBehaviour
     {
@@ -20,10 +21,20 @@ namespace Adilet
         [SerializeField] private string header = "ДАР ДУШ";
         [SerializeField] private string subheader = "Собранные души отдают тебе силу — выбери одну";
 
+        [Header("Обучение (первый раз)")]
+        [SerializeField] private string tutorialTitle = "ДАР ДУШ";
+        [SerializeField] private string tutorialText = "Душ хватает на дар — нажми TAB и выбери силу";
+        [SerializeField] private float tutorialTime = 9f;
+
         private static SoulGifts _instance;
         private InputAction _open;
         private TestPlayer _player;
         private bool _announced;
+        private float _tutorialTimer; // > 0, пока на экране наша большая подсказка
+        private static bool _taught;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => _taught = false;
 
         /// <summary>Есть ли «Дар душ» на этой сцене (HUD показывает подсказку [Tab]).</summary>
         public static bool Exists => _instance != null;
@@ -53,8 +64,23 @@ namespace Adilet
             if (_player == null)
                 return;
 
-            // Душ впервые хватает на дар — подсказка
-            if (SoulBank.CanBuy && !_announced && _player.InputEnabled && !GameHud.DialogueActive)
+            // Первый раз — обучение: большая подсказка «TAB», как у супер-атаки
+            if (!_taught && SoulBank.CanBuy && CanTeachNow())
+            {
+                _taught = true;
+                _announced = true;
+                _tutorialTimer = tutorialTime;
+                GameHud.ShowKeyPrompt("TAB", tutorialTitle, tutorialText);
+            }
+            if (_tutorialTimer > 0f)
+            {
+                _tutorialTimer -= Time.unscaledDeltaTime;
+                if (_tutorialTimer <= 0f || !SoulBank.CanBuy || GameHud.DialogueActive || GameHud.LetterboxOn || BossFightActive())
+                    StopTutorial();
+            }
+
+            // Дальше — короткая подсказка, когда душ снова хватает
+            if (_taught && SoulBank.CanBuy && !_announced && _player.InputEnabled && !GameHud.DialogueActive)
             {
                 _announced = true;
                 GameHud.ShowHint("Душ хватает на дар — нажми [Tab]", 4f);
@@ -63,7 +89,11 @@ namespace Adilet
                 _announced = false;
 
             if (_open.WasPressedThisFrame())
+            {
+                if (_tutorialTimer > 0f)
+                    StopTutorial();
                 TryOpen();
+            }
         }
 
         private void TryOpen()
@@ -104,6 +134,35 @@ namespace Adilet
             }, header, subheader);
         }
 
+        private void StopTutorial()
+        {
+            _tutorialTimer = 0f;
+            GameHud.HideKeyPrompt();
+        }
+
+        /// <summary>Можно ли сейчас показать обучение: героиня свободна, нет диалога, катсцены, меню, боя и другой подсказки.</summary>
+        private bool CanTeachNow()
+        {
+            if (!_player.InputEnabled || !_player.IsFree || _player.IsDead)
+                return false;
+            if (GameHud.DialogueActive || GameHud.LetterboxOn || GameHud.KeyPromptOn || TopDownCamera.ShotActive)
+                return false;
+            if (MainMenu.IsOpen || MainMenu.IsPaused || UpgradeCardsUI.IsOpen)
+                return false;
+            return !BossFightActive();
+        }
+
+        private static bool BossFightActive()
+        {
+            foreach (var boss in FindObjectsByType<BossBrain>(FindObjectsSortMode.None))
+                if (boss.FightStarted && !boss.IsDead)
+                    return true;
+            foreach (var angel in FindObjectsByType<AngelBoss>(FindObjectsSortMode.None))
+                if (angel.FightStarted && !angel.IsDead)
+                    return true;
+            return false;
+        }
+
         private bool CanOpenNow(out string reason)
         {
             reason = null;
@@ -111,13 +170,10 @@ namespace Adilet
                 return false;
             if (!_player.IsFree)
                 return false;
-            foreach (var boss in FindObjectsByType<BossBrain>(FindObjectsSortMode.None))
+            if (BossFightActive())
             {
-                if (boss.FightStarted && !boss.IsDead)
-                {
-                    reason = "В бою не до даров — сначала одолей Стража";
-                    return false;
-                }
+                reason = "В бою с боссом не до даров";
+                return false;
             }
             return true;
         }

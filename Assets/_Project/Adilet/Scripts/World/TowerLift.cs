@@ -6,7 +6,7 @@ using Random = UnityEngine.Random;
 namespace Adilet
 {
     /// <summary>
-    /// Лифт Башни: открытая платформа на внешней стене. Спит, пока жив Страж (Unlock() — после победы).
+    /// Лифт Башни: открытая круглая платформа на внешней стене (причалы-кольца внизу и наверху). Спит, пока жив Страж (Unlock() — после победы).
     /// Встал на платформу, нажал E → перила закрываются, платформа едет вверх:
     ///   1) общий план на восток: бездна, облака, далёкие башни (камера отъезжает, туман редеет);
     ///   2) остановка у Знака Стража — души Башни (призраки) поднимаются к лифту, кружат вокруг героя
@@ -26,6 +26,8 @@ namespace Adilet
         [SerializeField] private Gate carGate;
         [Tooltip("Где игрок считается «на платформе» (половина размера в локальных осях).")]
         [SerializeField] private Vector2 carHalfSize = new(3.6f, 3.6f);
+        [Tooltip("Круглая платформа: радиус, внутри которого игрок «на платформе» (0 — квадрат carHalfSize).")]
+        [SerializeField] private float carRadius;
         [Tooltip("Огни, которые зажигаются, когда лифт просыпается.")]
         [SerializeField] private GameObject[] sleepingLights;
         [Tooltip("Частицы вокруг платформы (мировые): чем быстрее едем, тем больше.")]
@@ -146,7 +148,11 @@ namespace Adilet
             if (Player == null || car == null)
                 return false;
             Vector3 local = car.InverseTransformPoint(Player.transform.position);
-            return Mathf.Abs(local.x) <= carHalfSize.x && Mathf.Abs(local.z) <= carHalfSize.y && local.y > -0.5f && local.y < 2.5f;
+            if (local.y <= -0.5f || local.y >= 2.5f)
+                return false;
+            if (carRadius > 0f)
+                return new Vector2(local.x, local.z).magnitude <= carRadius;
+            return Mathf.Abs(local.x) <= carHalfSize.x && Mathf.Abs(local.z) <= carHalfSize.y;
         }
 
         // =====================================================================
