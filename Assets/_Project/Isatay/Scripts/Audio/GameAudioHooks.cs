@@ -46,6 +46,9 @@ namespace Isatay
 
         // Героиня
         private TestPlayer _player;
+        private CharacterController _playerController;
+        private Vector3 _stepLastPos;
+        private float _stepDistance, _stepStride = 1.9f;
         private VelaSuperLaser _laser;
         private float _swing;
         private int _laserPhase;
@@ -236,6 +239,7 @@ namespace Isatay
             if (_player == null)
                 return;
             Vector3 at = _player.transform.position;
+            UpdateFootsteps(at);
 
             if (SwingField != null)
             {
@@ -272,6 +276,30 @@ namespace Isatay
                     GameAudio.Play(Sfx.SlimeHop, at, 0.8f, 1.1f);
             }
             _held = held;
+        }
+
+        /// <summary>Шаги по пройденному пути (не по таймеру): темп сам следует за скоростью бега и бонусами.
+        /// Шаг каждые ~1.9 м (±20%), громкость и высота слегка гуляют, вариант клипа не повторяется подряд.</summary>
+        private void UpdateFootsteps(Vector3 at)
+        {
+            if (_playerController == null)
+                _playerController = _player.GetComponent<CharacterController>();
+            Vector3 delta = at - _stepLastPos;
+            _stepLastPos = at;
+            delta.y = 0f;
+            bool walking = _player.IsFree && _playerController != null && _playerController.isGrounded
+                           && delta.magnitude < 1.5f;   // большой скачок — телепорт или лифт
+            if (!walking)
+            {
+                _stepDistance = 0f;
+                return;
+            }
+            _stepDistance += delta.magnitude;
+            if (_stepDistance < _stepStride)
+                return;
+            _stepDistance = 0f;
+            _stepStride = 1.9f * Random.Range(0.8f, 1.2f);
+            GameAudio.Play(Sfx.Footstep, at, Random.Range(0.75f, 1f));
         }
 
         // =====================================================================

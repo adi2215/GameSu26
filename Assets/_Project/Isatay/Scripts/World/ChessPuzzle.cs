@@ -41,7 +41,7 @@ namespace Isatay
 
         [Header("Подсказка")]
         [Tooltip("Сколько секунд героиня у доски ничего не сдвинула — тогда подсвечивается ладья и путь к мату.")]
-        [SerializeField] private float hintDelay = 8f;
+        [SerializeField] private float hintDelay = 6f;
         [SerializeField] private string hintText = "Подсказка: толкай ладью к светящейся клетке";
         [SerializeField] private string resetHintText = "Подсказка: верни фигуры камнем сброса — и попробуй ладьёй";
         [SerializeField] private Color hintColor = new(1f, 0.85f, 0.45f);

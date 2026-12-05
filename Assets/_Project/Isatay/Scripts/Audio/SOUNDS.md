@@ -63,6 +63,20 @@
 | `boss_rage.mp3` | BossRage | [horror-growl-11](https://sfxmint.com/sounds/horror-growl-11) | `5acf70a5473deb01cad3e3073a4de9ae8aa7ca8d238186f6c246d99288aebea5` |  |
 | `victory.mp3` | Victory | [instrument-chime-bar-45](https://sfxmint.com/sounds/instrument-chime-bar-45) | `4e19efe0e2d46ebe0a6637745ad71e463e88f5ea5a274b6dc4561e2f9fb10ec8` |  |
 
+## Сгенерированные звуки (не CC0)
+
+Шаги сгенерированы SFXMint (ИИ, лицензия `LicenseRef-SFXMint-Generated`): можно использовать в своём проекте, в том числе коммерчески, но нельзя раздавать как отдельные звуковые файлы или в наборах. Заказ `ord_352117a96633251c51e98062`, промпт: «single soft footstep of a light boot on a stone dungeon floor, dry, short, no echo, no voice», 4 варианта по 0.5 с. Оригиналы (WAV) лежат в `ArtSource/Isatay/Audio/generated/`.
+
+| Файл | Sfx | Оригинал | SHA256 оригинала | SHA256 файла |
+|---|---|---|---|---|
+| `footstep.mp3` | Footstep | `footstep-gen-2.wav` | `e92cb5d62c378a1ca8588d469a7e8e42d215ebae8df6535695529461acd800d8` | `02fcff03b8adeca52fcd90a1438709d8d30274d29c3ee3a9568163f0c993a929` |
+| `footstep_2.mp3` | Footstep | `footstep-gen-3.wav` | `0d198792857e99c348e54bd679d54a6c1e42a3f127f065fbc50184507a974659` | `1341bd9a3ba276b34a9d01ccd257d874a151f293bf0d892f3258a2774e82db4f` |
+| `footstep_3.mp3` | Footstep | `footstep-gen-4.wav` | `49fe2b7773afa7f95b33c4774ce0d36545bebdca3fb569f3e0b47f76aa75eb4f` | `003293f213682807eaa479f4018dbb16cb529c02ca19b56019f99525947d478d` |
+| `footstep_4.mp3` | Footstep | `footstep-gen-1.wav` | `457c4e89818e64a8dfc71d6b1ab89fbaf4f0f46563126b2310f79e9ac96ec654` | `df10cba7b5759f0822fc69705ad1f07cb07d1c466cb33ef4c7b69b8b59add297` |
+
+Обработка: `atrim=0:0.32, highpass=f=70, afade=t=out:st=0.24:d=0.08`, моно, пик −3 dBFS.
+Шаги: каждые ~1.9 м пути (±20%), громкость 0.75–1.0, высота ±8%, вариант не повторяется подряд (`GameAudioHooks.UpdateFootsteps`).
+
 ## Отложено
 
 - **Hint** (подсказка HUD) — по просьбе без звука: файл удалён, хук в `GameAudioHooks` убран (значение `Sfx.Hint` оставлено в каталоге).

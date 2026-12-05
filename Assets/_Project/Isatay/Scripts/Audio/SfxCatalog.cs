@@ -8,7 +8,7 @@ namespace Isatay
     public enum Sfx
     {
         // Героиня
-        SwordSwing, SwordHit, Shot, ShotImpact, Dash, PlayerHurt, PlayerDeath, SuperCharge, SuperBeam,
+        SwordSwing, SwordHit, Shot, ShotImpact, Dash, Footstep, PlayerHurt, PlayerDeath, SuperCharge, SuperBeam,
         // Души, апгрейды, интерфейс
         SoulPickup, UpgradeChosen, UiClick, MenuOpen, Hint,
         // Мир
@@ -61,6 +61,7 @@ namespace Isatay
             [Sfx.Shot]          = new Cue(0.45f, 0.07f, 0.05f, 0.3f),
             [Sfx.ShotImpact]    = new Cue(0.35f, 0.10f, 0.03f, 0.6f),
             [Sfx.Dash]          = new Cue(0.5f, 0.06f, 0.1f, 0.3f),
+            [Sfx.Footstep]      = new Cue(0.4f, 0.08f, 0.12f, 0.2f),
             [Sfx.PlayerHurt]    = new Cue(0.8f, 0.06f, 0.15f, 0f, priority: 32),
             [Sfx.PlayerDeath]   = new Cue(0.85f, 0f, 1f, 0f, priority: 16),
             [Sfx.SuperCharge]   = new Cue(0.6f, 0f, 0.5f, 0f, priority: 40),
