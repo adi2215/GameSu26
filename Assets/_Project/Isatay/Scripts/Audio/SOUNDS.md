@@ -77,6 +77,17 @@
 Обработка: `atrim=0:0.32, highpass=f=70, afade=t=out:st=0.24:d=0.08`, моно, пик −3 dBFS.
 Шаги: каждые ~1.9 м пути (±20%), громкость 0.75–1.0, высота ±8%, вариант не повторяется подряд (`GameAudioHooks.UpdateFootsteps`).
 
+## Музыка боя (не SFXMint)
+
+SFXMint музыки не делает, поэтому боевая музыка синтезирована локально скриптом `ArtSource/Isatay/Music/render_battle_music.py`
+(numpy, фиксированный seed — результат воспроизводится). Сторонних сэмплов и ИИ-генерации нет, файлы — собственная работа проекта.
+
+`Resources/IsatayMusic/`: `battle_pad`, `battle_bass`, `battle_drums`, `battle_arp`, `battle_drums_hi`, `battle_lead` (петли по 26.1 с,
+147 BPM, 16 тактов, ре минор, одинаковой длины — стартуют одним `PlayScheduled`), `stinger_start`, `stinger_victory`. Формат FLAC (без потерь),
+Unity сжимает при импорте (`IsatayAudioImporter`: стерео, Vorbis в памяти).
+Управляет слоями `BattleMusic.cs`: интенсивность боя (HP босса, фаза, урон по игроку) включает слои по порядку pad → bass → drums → arp → drums_hi → lead.
+Перерендер: `python3 ArtSource/Isatay/Music/render_battle_music.py <папка>` и копия `*.flac` в `Resources/IsatayMusic/`.
+
 ## Отложено
 
 - **Hint** (подсказка HUD) — по просьбе без звука: файл удалён, хук в `GameAudioHooks` убран (значение `Sfx.Hint` оставлено в каталоге).

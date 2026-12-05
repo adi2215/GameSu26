@@ -6,13 +6,29 @@ namespace Isatay.EditorTools
     /// <summary>
     /// Импорт звуков игры (Resources/IsatayAudio): короткие эффекты — моно, распаковка при загрузке
     /// (без задержки на первом проигрывании); фоновые лупы (ambience_*) — стерео, потоковое чтение с диска.
+    /// Resources/IsatayMusic (слои боевой музыки) — стерео, Vorbis в памяти.
     /// </summary>
     public class IsatayAudioImporter : AssetPostprocessor
     {
         private const string Folder = "/Resources/" + GameAudio.ResourceFolder + "/";
 
+        private const string MusicFolder = "/Resources/" + BattleMusic.ResourceFolder + "/";
+
         private void OnPreprocessAudio()
         {
+            if (assetPath.Contains(MusicFolder))
+            {
+                // Слои боевой музыки: стерео, сжатые в памяти (петли стартуют одним PlayScheduled, без задержки на декодер)
+                var music = (AudioImporter)assetImporter;
+                music.forceToMono = false;
+                music.loadInBackground = false;
+                var ms = music.defaultSampleSettings;
+                ms.loadType = AudioClipLoadType.CompressedInMemory;
+                ms.compressionFormat = AudioCompressionFormat.Vorbis;
+                ms.quality = 0.75f;
+                music.defaultSampleSettings = ms;
+                return;
+            }
             if (!assetPath.Contains(Folder))
                 return;
             var importer = (AudioImporter)assetImporter;
