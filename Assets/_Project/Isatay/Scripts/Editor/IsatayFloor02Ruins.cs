@@ -193,16 +193,11 @@ namespace Isatay.EditorTools
             Ruin("Rock_B", root, new Vector3(-2.2f, 0f, 2.2f), 80f, 0.8f);
         }
 
-        /// <summary>Восток: зиккурат, над ним парит кристалл.</summary>
+        /// <summary>Восток: зиккурат и кольцо рун.</summary>
         private static void RuinsCrystal(Transform root, Pad pad, Mats m)
         {
             Ruin("Ziggurat", root, Vector3.zero, 15f, 0.85f);
-            var pivot = new GameObject("CrystalPivot");
-            pivot.transform.SetParent(root, false);
-            pivot.transform.localPosition = new Vector3(0f, 1.35f + 1.4f, 0f);
-            var crystal = CreateBlock(PrimitiveType.Cube, "Crystal", pivot.transform, Vector3.zero, new Vector3(0.6f, 1f, 0.6f), m.Crystal, false);
-            crystal.transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
-            AddFloating(pivot, 0.15f, 1.1f, new Vector3(0f, 50f, 0f));
+            // Парящий синий кристалл убран: куб выглядел как интерактивный предмет
             RuneRing(root, 3.6f, 12, 0.6f, m);
             foreach (float a in new[] { 60f, 160f, 290f })
             {
