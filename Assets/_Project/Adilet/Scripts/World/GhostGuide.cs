@@ -7,18 +7,21 @@ namespace Adilet
     /// Призрак-проводник у начала пути (вешается на призрака). После первой реплики героини
     /// (IntroDirector → GhostGuide.Begin()) подлетает к ней и в окошке рядом с собой показывает управление:
     ///   1) «Ходить» — клавиши W A S D (подсвечиваются, когда нажаты), пока героиня не пройдёт несколько метров;
-    ///   2) «Взаимодействовать» — E: летит впереди к Хранителю и ждёт у него, пока с ним не заговорят.
-    /// Потом окошко гаснет, а призрак остаётся бродить у врат.
+    ///   2) «Рывок» — SPACE: пока героиня не сделает 2 рывка;
+    ///   3) «Взаимодействовать» — E: летит впереди к Хранителю; после трёх нажатий E (подойти, заговорить,
+    ///      листать реплики) призрак прощается и улетает.
     /// Окошко — IMGUI «под эффекты» (UiStylize), привязано к призраку на экране.
     /// </summary>
     [RequireComponent(typeof(Ghost))]
     public class GhostGuide : MonoBehaviour
     {
-        private enum Stage { Waiting, Move, Interact, Done }
+        private enum Stage { Waiting, Move, Dash, Interact, Done }
 
         [Header("Реплики")]
         [SerializeField] private string greeting = "Наследница! Мы ждали тебя…";
         [SerializeField] private string moveLabel = "Ходить";
+        [SerializeField] private string dashLine = "Рывок спасёт от удара — попробуй!";
+        [SerializeField] private string dashLabel = "Рывок";
         [SerializeField] private string interactLine = "Хранитель у врат знает дорогу.";
         [SerializeField] private string interactLabel = "Взаимодействовать";
         [Tooltip("Подсказка внизу экрана, когда проводник ведёт к Хранителю. Пусто — без неё.")]
@@ -28,6 +31,12 @@ namespace Adilet
         [Tooltip("Сколько метров пройти, чтобы урок «Ходить» засчитался.")]
         [SerializeField] private float moveDistance = 5f;
         [SerializeField] private float minMoveTime = 2.5f;
+        [Tooltip("Сколько рывков сделать на уроке «Рывок».")]
+        [SerializeField] private int dashCount = 2;
+        [Tooltip("Сколько раз нажать E (подойти к Хранителю, листать реплики), чтобы призрак улетел.")]
+        [SerializeField] private int interactPresses = 3;
+        [Tooltip("Сколько секунд призрак улетает вверх, прежде чем исчезнуть.")]
+        [SerializeField] private float leaveTime = 2.5f;
         [Tooltip("Где держаться от героини: вбок по экрану и вверх, м.")]
         [SerializeField] private Vector2 sideOffset = new(2.2f, 2.3f);
         [Tooltip("Хранитель. Пусто — найдётся сам (Npc в сцене).")]
@@ -55,6 +64,8 @@ namespace Adilet
         private Camera _camera;
         private Stage _stage = Stage.Waiting;
         private float _stageTime, _show, _typed, _walked;
+        private int _presses, _dashes;
+        private bool _wasDashing;
         private Vector3 _lastPlayerPosition;
         private string _line, _label;
         private string[] _keys;
@@ -113,7 +124,16 @@ namespace Adilet
                         _lastPlayerPosition = _player.transform.position;
                     break;
 
+                case Stage.Dash:
+                    _line = dashLine;
+                    _label = dashLabel;
+                    _keys = new[] { "SPACE" };
+                    _dashes = 0;
+                    _wasDashing = _player != null && _player.IsDashing;
+                    break;
+
                 case Stage.Interact:
+                    _presses = 0;
                     _line = interactLine;
                     _label = interactLabel;
                     _keys = new[] { "E" };
@@ -122,9 +142,9 @@ namespace Adilet
                     break;
 
                 case Stage.Done:
-                    _ghost.GuidePoint = null;
-                    if (keeper != null)
-                        _ghost.SetAnchor(keeper.position + keeper.right * 3f);
+                    // Прощается: взмывает вверх и исчезает со вспышкой
+                    if (_player != null)
+                        _ghost.GuidePoint = _player.transform.position + Vector3.up * 30f + Vector3.back * 6f;
                     break;
             }
         }
@@ -132,7 +152,18 @@ namespace Adilet
         private void Update()
         {
             float dt = Time.unscaledDeltaTime;
-            bool active = (_stage is Stage.Move or Stage.Interact) && _player != null;
+            if (_stage == Stage.Done)
+            {
+                _stageTime += dt;
+                if (_stageTime >= leaveTime)
+                {
+                    GlowFx.Glow(transform.position, 3f, new Color(0.8f, 0.95f, 1f) * 2f, 0.6f);
+                    gameObject.SetActive(false);
+                }
+                _show = Mathf.MoveTowards(_show, 0f, dt / 0.35f);
+                return;
+            }
+            bool active = (_stage is Stage.Move or Stage.Dash or Stage.Interact) && _player != null;
             bool visible = active && !GameHud.DialogueActive && !UpgradeCardsUI.IsOpen;
             _show = Mathf.MoveTowards(_show, visible ? 1f : 0f, dt / 0.35f);
             if (!active)
@@ -165,9 +196,20 @@ namespace Adilet
                     _lastPlayerPosition = playerPosition;
 
                     if (GameHud.DialogueActive)
-                        SetStage(Stage.Done); // уже заговорила с Хранителем — урок не нужен
+                        SetStage(Stage.Interact); // уже заговорила с Хранителем — остаётся досчитать E
                     else if (_walked >= moveDistance && _stageTime >= minMoveTime)
+                        SetStage(Stage.Dash);
+                    break;
+                }
+
+                case Stage.Dash:
+                {
+                    bool dashing = _player.IsDashing;
+                    if (dashing && !_wasDashing)
+                        _dashes++;
+                    if (GameHud.DialogueActive || _dashes >= dashCount)
                         SetStage(Stage.Interact);
+                    _wasDashing = dashing;
                     break;
                 }
 
@@ -192,7 +234,10 @@ namespace Adilet
                         }
                     }
 
-                    if (GameHud.DialogueActive)
+                    var pressed = Keyboard.current;
+                    if (pressed != null && pressed.eKey.wasPressedThisFrame)
+                        _presses++;
+                    if (_presses >= interactPresses)
                         SetStage(Stage.Done);
                     break;
                 }
@@ -278,14 +323,15 @@ namespace Adilet
                 {
                     bool down = IsDown(keyboard, _keys[i]);
                     float press = down ? 2f * scale : 0f;
-                    var cap = new Rect(keyX, keyY + press, key, key);
+                    float capWidth = _keys[i].Length > 1 ? key * 2.6f : key;
+                    var cap = new Rect(keyX, keyY + press, capWidth, key);
                     Fill(new Rect(cap.x, cap.y + 3f * scale - press, cap.width, cap.height), new Color(0f, 0f, 0f, 0.5f), alpha);
                     Fill(cap, down ? accentColor : new Color(0.13f, 0.15f, 0.22f, 1f), alpha);
                     Border(cap, Mathf.Max(1f, 2f * scale), accentColor, alpha);
                     _keyStyle.normal.textColor = down ? new Color(0.06f, 0.07f, 0.11f) : Color.white;
                     Tint(Color.white, alpha);
                     GUI.Label(cap, _keys[i], _keyStyle);
-                    keyX += key + keyGap;
+                    keyX += capWidth + keyGap;
                 }
             }
 
@@ -293,7 +339,12 @@ namespace Adilet
             float pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 5f);
             _labelStyle.normal.textColor = new Color(accentColor.r, accentColor.g, accentColor.b, pulse);
             Tint(Color.white, alpha);
-            GUI.Label(new Rect(keyX + 10f * scale, keyY, panel.xMax - keyX - 20f * scale, key), "— " + _label, _labelStyle);
+            string label = _stage == Stage.Interact && interactPresses > 1
+                ? $"— {_label}  {Mathf.Min(_presses, interactPresses)}/{interactPresses}"
+                : _stage == Stage.Dash && dashCount > 1
+                    ? $"— {_label}  {Mathf.Min(_dashes, dashCount)}/{dashCount}"
+                    : "— " + _label;
+            GUI.Label(new Rect(keyX + 10f * scale, keyY, panel.xMax - keyX - 20f * scale, key), label, _labelStyle);
 
             GUI.color = previousColor;
         }
@@ -309,6 +360,7 @@ namespace Adilet
                 "S" => keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed,
                 "D" => keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed,
                 "E" => keyboard.eKey.isPressed,
+                "SPACE" => keyboard.spaceKey.isPressed || keyboard.leftShiftKey.isPressed,
                 _ => false,
             };
         }

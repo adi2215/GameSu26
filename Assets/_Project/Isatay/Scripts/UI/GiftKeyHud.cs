@@ -7,7 +7,7 @@ namespace Isatay
     /// <summary>
     /// Плашка клавиши TAB («Дар душ») справа внизу — в том же стиле, что плашка супер-атаки Q (VelaSuperLaser):
     /// большая клавиша, название, состояние и полоска душ до следующего дара. Когда душ хватает, клавиша «дышит»
-    /// и от неё расходятся рамки. Стоит над плашкой Q (или внизу, если Q не показана).
+    /// и от неё расходятся рамки. Стоит справа внизу; ульта Q — круглый значок внизу по центру (UltimateHud).
     /// Живёт отдельным объектом — файлы Адилета не тронуты.
     /// </summary>
     public class GiftKeyHud : MonoBehaviour
@@ -18,7 +18,6 @@ namespace Isatay
 
         private GUIStyle _labelStyle, _statusStyle, _keyStyle;
         private TestPlayer _player;
-        private VelaSuperLaser _laser;
         private float _nextSearch, _readyFlash;
         private bool _wasReady;
 
@@ -46,8 +45,6 @@ namespace Isatay
                 _nextSearch = Time.unscaledTime + 1f;
                 if (_player == null)
                     _player = FindFirstObjectByType<TestPlayer>();
-                if (_laser == null)
-                    _laser = FindFirstObjectByType<VelaSuperLaser>();
             }
             bool ready = SoulBank.CanBuy;
             if (ready && !_wasReady)
@@ -130,8 +127,6 @@ namespace Isatay
 
             float width = 340f * scale, height = 94f * scale, margin = 28f * scale;
             float y = Screen.height - height - margin;
-            if (_laser != null && !_laser.Locked)
-                y -= height + 14f * scale;   // над плашкой Q
             var rect = new Rect(Screen.width - width - margin, y, width, height);
 
             DrawRect(new Rect(rect.x + 6f * scale, rect.y + 6f * scale, rect.width, rect.height), new Color(0f, 0f, 0f, 0.4f));
