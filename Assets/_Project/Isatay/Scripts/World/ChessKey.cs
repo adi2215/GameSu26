@@ -70,6 +70,7 @@ namespace Isatay
                         ImpactVfx.Dust(transform.position, 1.2f, 10);
                         ImpactVfx.Hit(_to, Vector3.up, new Color(1f, 0.85f, 0.4f), 16);
                         TopDownCamera.Shake(0.15f);
+                        GameAudio.Play(Sfx.BallBounce, _to, 0.8f, 0.9f);
                     }
                     break;
 
@@ -87,6 +88,7 @@ namespace Isatay
             ImpactVfx.Hit(visual.position, Vector3.up, new Color(1f, 0.85f, 0.4f), 30);
             ScreenFx.Pulse(radial: 0.15f, chromatic: 0.4f, white: 0.15f, duration: 0.5f, worldCenter: visual.position);
             visual.gameObject.SetActive(false);
+            GameAudio.Play(Sfx.UpgradeChosen, 0.8f);
             GameHud.ShowHint(pickupHint, 3f);
             if (puzzle != null)
                 puzzle.Solve();

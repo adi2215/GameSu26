@@ -139,6 +139,7 @@ namespace Isatay
             GlowFx.Ring(at, Vector3.up, 0.4f, 3f, beamColor * 1.4f, 0.6f);
             ScreenFx.Pulse(radial: 0.04f, chromatic: 0.12f, duration: 0.5f, worldCenter: at);
             TopDownCamera.Shake(0.08f);
+            GameAudio.Play(Sfx.Victory, 0.8f);
             GameHud.ClearHint();
             GameHud.ShowTitle(solvedTitle, solvedSubtitle, 3f);
 
@@ -151,6 +152,7 @@ namespace Isatay
                 foreach (Transform bar in barrier.transform)
                     GlowFx.Glow(bar.position, 0.6f, beamColor * 1.2f, 0.4f);
                 barrier.SetActive(false);
+                GameAudio.Play(Sfx.BarrierDown, barrier.transform.position);
             }
             if (lightBridge == null)
                 yield break;

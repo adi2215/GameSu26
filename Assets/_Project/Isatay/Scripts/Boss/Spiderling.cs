@@ -169,6 +169,7 @@ namespace Isatay
                     if (d <= biteRange)
                     {
                         Enter(State.Windup);
+                        GameAudio.Play(Sfx.SpiderHiss, transform.position, 0.45f, 1.7f);
                         GlowFx.Ring(transform.position + Vector3.up * 0.05f, Vector3.up, 0.2f, biteReach + 0.6f,
                             new Color(1f, 0.2f, 0.15f) * 1.6f, windupTime);
                         break;
@@ -298,6 +299,7 @@ namespace Isatay
             Vector3 p = TetherPoint;
             ImpactVfx.Hit(p, Vector3.up, new Color(1f, 0.35f, 0.2f), 14);
             ImpactVfx.Dust(transform.position, 0.8f, 8);
+            GameAudio.Play(Sfx.SlimeHop, p, 0.55f, 1.5f);
             GlowFx.Star(p, 1.2f, new Color(1f, 0.45f, 0.25f) * 2f, 0.25f);
             Died?.Invoke(this);
             Destroy(gameObject);

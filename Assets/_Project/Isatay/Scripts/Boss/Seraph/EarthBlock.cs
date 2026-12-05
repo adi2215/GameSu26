@@ -138,6 +138,8 @@ namespace Isatay
             _from = _to + Vector3.down * (Height + 0.3f);
             transform.position = _from;
             _motion = Motion.Erupt;
+            GameAudio.Play(Sfx.StoneErupt, groundPoint, Mathf.Clamp(0.55f + Radius * 0.25f, 0.6f, 1f),
+                Mathf.Lerp(1.15f, 0.85f, Mathf.InverseLerp(0.6f, 2.2f, Radius)));
             _motionTime = 0f;
             _motionLength = Mathf.Max(0.02f, time);
         }
@@ -262,6 +264,8 @@ namespace Isatay
             _flash = 1f;
             _shake = Mathf.Max(_shake, 0.12f);
             ImpactVfx.Hit(info.HitPoint, -info.Direction, new Color(0.75f, 0.68f, 0.55f), 8);
+            if (_hp > 0f)
+                GameAudio.Play(Sfx.ShieldBlock, info.HitPoint);
             if (_hp <= 0f)
             {
                 BrokenByHit?.Invoke(this);
@@ -277,6 +281,7 @@ namespace Isatay
             _broken = true;
             Vector3 center = transform.position + transform.rotation * Vector3.Scale(_body.localScale, LocalCenter());
             int count = Mathf.Clamp(Mathf.RoundToInt(Radius * Height * 3f), 3, 14);
+            GameAudio.Play(Sfx.StoneCrumble, center, Mathf.Clamp(0.45f + force * 0.35f, 0.5f, 1f));
             EarthDebris.Burst(center, count, Radius, Height, _top, _side, push, force);
             ImpactVfx.Dust(center + Vector3.down * Height * 0.4f, Radius, 5);
             if (_veins.Length > 0)
