@@ -12,10 +12,10 @@ namespace Adilet
     /// Главная атака — «Крестовый дождь»: из макушки вылетают жёлтые крестовые мечи, зависают над целями
     /// (на полу горит метка-крест), срываются вниз и взрываются крестами света как в «Евангелионе». Уклоняться — бегом
     /// или рывком (неуязвимость). Узоры:
-    ///   1 — Охота: мечи один за другим по героине (с упреждением);
-    ///   2 — Линия: стена крестов поперёк пути (во 2-й фазе — две, крест-накрест);
+    ///   1 — Охота: мечи один за другим по героине (с упреждением): 4, в ярости 6;
+    ///   2 — Линия: стена из 6 крестов через 5 м поперёк пути (во 2-й фазе — ещё короткая, крест-накрест);
     ///   3 — Великий крест: один огромный меч, рукава через всю арену — уходи по диагонали;
-    ///   4 — Сферы: веер золотых сфер (передышка между дождями).
+    ///   4 — Мячи: золотые мячи скачут за героиней (AngelBall), куда приземлится — горит круг.
     /// Фаза 2 (меньше 50% ОЗ): мечей больше, метки короче, сразу Великий крест.
     /// Клавиши для проверки (debugKeys, в прото-сцене): 1–4 — узор сразу, R — бой заново, K — победить.
     /// Погибла героиня — встаёт у входа (playerSpawn), ОЗ босса не восстанавливается.
@@ -24,7 +24,7 @@ namespace Adilet
     [RequireComponent(typeof(Health))]
     public class AngelBoss : MonoBehaviour, IBossBar
     {
-        private enum Pattern { Hunt, Line, GrandCross, Orbs }
+        private enum Pattern { Hunt, Line, GrandCross, Balls }
 
         [Header("Имя")]
         [SerializeField] private string title = "СЕРАФИМ";
@@ -64,15 +64,17 @@ namespace Adilet
         [SerializeField] private float telegraphTime = 1.25f;
         [Tooltip("Запас к зоне креста — примерно радиус героини.")]
         [SerializeField] private float hitPadding = 0.35f;
-        [Tooltip("Сколько мечей в «Линии» (в ярости +2).")]
-        [SerializeField] private int lineCount = 9;
-        [SerializeField] private float lineSpacing = 3f;
+        [Tooltip("Сколько мечей в «Линии» (в ярости — ещё вторая линия крест-накрест, на 2 меча короче).")]
+        [SerializeField] private int lineCount = 6;
+        [SerializeField] private float lineSpacing = 5f;
         [Tooltip("Длина рукава Великого креста.")]
         [SerializeField] private float grandArmLength = 16f;
 
-        [Header("Сферы")]
-        [SerializeField] private float orbDamage = 10f;
-        [SerializeField] private float orbSpeed = 11f;
+        [Header("Мячи")]
+        [SerializeField] private float ballDamage = 16f;
+        [SerializeField] private float ballRadius = 0.85f;
+        [Tooltip("Сколько раз мяч отскакивает (в ярости +1).")]
+        [SerializeField] private int ballBounces = 3;
 
         [Header("Ритм")]
         [SerializeField] private Vector2 restTime = new(1.1f, 1.8f);
@@ -111,7 +113,8 @@ namespace Adilet
         private Coroutine _fight;
         private readonly List<CrossSword> _swords = new();
         private Pattern? _forced;
-        private Pattern _last = Pattern.Orbs;
+        private Pattern _last = Pattern.Balls;
+        private readonly List<AngelBall> _balls = new();
         private float _charge, _chargeTarget, _hitFlash;
         private bool _respawning;
         private Vector3 _lastPlayerPos, _playerVelocity;
@@ -201,7 +204,7 @@ namespace Adilet
             if (keyboard.digit1Key.wasPressedThisFrame) _forced = Pattern.Hunt;
             if (keyboard.digit2Key.wasPressedThisFrame) _forced = Pattern.Line;
             if (keyboard.digit3Key.wasPressedThisFrame) _forced = Pattern.GrandCross;
-            if (keyboard.digit4Key.wasPressedThisFrame) _forced = Pattern.Orbs;
+            if (keyboard.digit4Key.wasPressedThisFrame) _forced = Pattern.Balls;
             if (keyboard.rKey.wasPressedThisFrame) ResetFight();
             if (keyboard.kKey.wasPressedThisFrame && !IsDead)
                 _health.TakeDamage(new DamageInfo(_health.Current + 1f, null, Team.Player, transform.position + Vector3.up * hoverHeight, Vector3.down));
@@ -246,7 +249,7 @@ namespace Adilet
                     case Pattern.Hunt: yield return Hunt(); break;
                     case Pattern.Line: yield return Line(); break;
                     case Pattern.GrandCross: yield return GrandCross(); break;
-                    default: yield return Orbs(); break;
+                    default: yield return Balls(); break;
                 }
 
                 // Передышка (окно для атаки); выбранный клавишей узор прерывает её
@@ -271,7 +274,7 @@ namespace Adilet
                 (Pattern.Hunt, 3f),
                 (Pattern.Line, rage ? 2.6f : 2f),
                 (Pattern.GrandCross, rage ? 1.6f : 1.1f),
-                (Pattern.Orbs, rage ? 1f : 1.5f),
+                (Pattern.Balls, rage ? 1f : 1.5f),
             };
             float total = 0f;
             foreach (var (p, weight) in table)
@@ -297,28 +300,23 @@ namespace Adilet
             _chargeTarget = 0f;
         }
 
-        /// <summary>1 — Охота: мечи один за другим по героине, с упреждением; в ярости — по два.</summary>
+        /// <summary>1 — Охота: мечи один за другим по героине, с упреждением; в ярости — больше и чаще.</summary>
         private IEnumerator Hunt()
         {
             bool rage = PhaseIndex > 0;
             yield return Charge(0.5f);
-            int count = rage ? 8 : 6;
+            int count = rage ? 6 : 4;
             float interval = rage ? 0.3f : 0.4f;
             for (int i = 0; i < count && !IsDead; i++)
             {
                 Vector3 target = PredictPlayer(0.45f) + Flat(Random.insideUnitSphere) * 0.6f;
                 LaunchCross(target, CameraYaw() + (i % 2 == 0 ? 0f : 45f), 1.7f, 4.2f, 0.75f, crossDamage, 1f, Speed(telegraphTime), 0f);
-                if (rage && i % 2 == 1)
-                {
-                    Vector3 extra = PredictPlayer(0.8f) + Flat(Random.onUnitSphere).normalized * Random.Range(3.5f, 5.5f);
-                    LaunchCross(extra, CameraYaw() + 45f, 1.5f, 3.5f, 0.7f, crossDamage, 0.9f, Speed(telegraphTime * 1.1f), 0.1f);
-                }
                 yield return new WaitForSeconds(interval);
             }
             yield return new WaitForSeconds(Speed(telegraphTime));
         }
 
-        /// <summary>2 — Линия: стена крестов поперёк пути к ангелу; в ярости — вторая, крест-накрест.</summary>
+        /// <summary>2 — Линия: стена крестов поперёк пути к ангелу; в ярости — вторая, покороче, крест-накрест.</summary>
         private IEnumerator Line()
         {
             bool rage = PhaseIndex > 0;
@@ -326,11 +324,11 @@ namespace Adilet
             Vector3 toPlayer = Flat(player.transform.position - transform.position);
             if (toPlayer.sqrMagnitude < 0.01f)
                 toPlayer = Vector3.forward;
-            LaunchLine(player.transform.position, Vector3.Cross(Vector3.up, toPlayer.normalized), lineCount + (rage ? 2 : 0));
+            LaunchLine(player.transform.position, Vector3.Cross(Vector3.up, toPlayer.normalized), lineCount);
             if (rage)
             {
-                yield return new WaitForSeconds(1.2f);
-                LaunchLine(PredictPlayer(0.3f), toPlayer.normalized, lineCount);
+                yield return new WaitForSeconds(1.4f);
+                LaunchLine(PredictPlayer(0.3f), toPlayer.normalized, Mathf.Max(2, lineCount - 2));
             }
             yield return new WaitForSeconds(Speed(telegraphTime) + 0.9f);
         }
@@ -369,34 +367,44 @@ namespace Adilet
             yield return new WaitForSeconds(Speed(1.7f) + 1.2f);
         }
 
-        /// <summary>4 — Сферы: три веера золотых сфер в героиню.</summary>
-        private IEnumerator Orbs()
+        /// <summary>4 — Мячи: золотые мячи один за другим из ядра в героиню, дальше скачут за ней (в ярости — больше и прыгучее).</summary>
+        private IEnumerator Balls()
         {
             bool rage = PhaseIndex > 0;
-            yield return Charge(0.4f, 0.7f);
-            int volleys = rage ? 4 : 3;
-            for (int v = 0; v < volleys && !IsDead; v++)
+            yield return Charge(0.5f, 0.8f);
+            int count = rage ? 4 : 3;
+            var settings = new AngelBall.Settings
             {
-                Vector3 origin = transform.position + Vector3.up * 1.4f;
-                Vector3 aim = Flat(player.transform.position - origin);
-                if (aim.sqrMagnitude < 0.01f)
-                    aim = Vector3.forward;
-                aim.Normalize();
-                origin += aim * 2.4f;
-                const int count = 7;
-                const float spread = 70f;
-                float offset = v % 2 == 0 ? 0f : spread / (count - 1) * 0.5f;
-                for (int i = 0; i < count; i++)
-                {
-                    float angle = Mathf.Lerp(-spread * 0.5f, spread * 0.5f, i / (count - 1f)) + offset;
-                    Vector3 direction = Quaternion.Euler(0f, angle, 0f) * aim;
-                    Projectile.Spawn(origin, direction * orbSpeed, gameObject, Team.Enemy, orbDamage, 0.35f, 4f,
-                        goldMaterial, null, new Color(1f, 0.8f, 0.3f), Vector3.one * 0.7f, null, true);
-                }
-                GlowFx.Star(origin, 1.4f, new Color(3f, 2.2f, 0.6f), 0.15f);
-                yield return new WaitForSeconds(0.5f);
+                Radius = ballRadius,
+                Damage = ballDamage,
+                Bounces = ballBounces + (rage ? 1 : 0),
+                ThrowTime = rage ? 0.75f : 0.85f,
+                HopTime = rage ? 0.58f : 0.66f,
+                HopHeight = 2.9f,
+                TurnLimit = rage ? 45f : 32f,
+                MinHop = 3.5f,
+                MaxHop = rage ? 7.5f : 6.5f,
+            };
+            for (int i = 0; i < count && !IsDead; i++)
+            {
+                Vector3 core = _visual != null ? _visual.position : transform.position + Vector3.up * hoverHeight;
+                Vector3 aim = Flat(player.transform.position - core);
+                aim = aim.sqrMagnitude > 0.01f ? aim.normalized : Vector3.forward;
+                Vector3 target = PredictPlayer(settings.ThrowTime * 0.8f);
+                if (i > 0)
+                    target += Flat(Random.insideUnitSphere) * 1.5f;
+                _balls.Add(AngelBall.Throw(this, core + aim * 1.8f, target, arenaRadius, settings));
+                yield return new WaitForSeconds(rage ? 0.55f : 0.7f);
             }
-            yield return new WaitForSeconds(0.4f);
+            // Ждём, пока мячи доскачут
+            for (float t = 0f; t < 6f && !IsDead; t += Time.deltaTime)
+            {
+                _balls.RemoveAll(b => b == null);
+                if (_balls.Count == 0)
+                    break;
+                yield return null;
+            }
+            yield return new WaitForSeconds(0.3f);
         }
 
         private void LaunchCross(Vector3 target, float yaw, float radius, float armLength, float armWidth, float damage, float size,
@@ -439,7 +447,8 @@ namespace Adilet
 
         private float Speed(float time) => PhaseIndex > 0 ? time * 0.82f : time;
 
-        private Vector3 PredictPlayer(float ahead)
+        /// <summary>Где будет героиня через ahead секунд (на высоте пола арены).</summary>
+        public Vector3 PredictPlayer(float ahead)
         {
             Vector3 position = player.transform.position + _playerVelocity * ahead;
             position.y = transform.position.y;
@@ -526,6 +535,10 @@ namespace Adilet
                 if (sword != null)
                     Destroy(sword.gameObject);
             _swords.Clear();
+            foreach (var ball in _balls)
+                if (ball != null)
+                    ball.Pop();
+            _balls.Clear();
         }
 
         // =====================================================================
