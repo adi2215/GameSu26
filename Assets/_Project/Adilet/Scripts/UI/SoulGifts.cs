@@ -9,7 +9,8 @@ namespace Adilet
     /// «Бросок судьбы» (SoulDiceRoll): лоток с костями, любая клавиша — бросок, выпавшее число, потом карточки.
     /// Нельзя в бою с боссом, в диалоге и в катсцене — тогда подсказка, почему.
     /// Когда душ впервые хватает на дар (и можно открыть: не в бою, не в диалоге и не в катсцене) — обучение:
-    /// плашка сверху по центру «TAB · ДАР ДУШ» (компактная подсказка клавиши), до нажатия или ~9 с; дальше — короткая подсказка.
+    /// большая подсказка посреди экрана, как у супер-атаки Q: затемнённая полоса, «ДАР ДУШ», большая пульсирующая
+    /// клавиша TAB с расходящимися рамками и текст под ней; до нажатия или ~9 с; дальше — короткая подсказка.
     /// </summary>
     public class SoulGifts : MonoBehaviour
     {
@@ -71,7 +72,7 @@ namespace Adilet
                 _taught = true;
                 _announced = true;
                 _tutorialTimer = tutorialTime;
-                GameHud.ShowKeyPrompt("TAB", tutorialTitle, tutorialText, compact: true);
+                GameHud.ShowKeyPrompt("TAB", tutorialTitle, tutorialText);
             }
             if (_tutorialTimer > 0f)
             {

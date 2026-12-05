@@ -374,8 +374,8 @@ namespace Adilet
             float alpha = Mathf.SmoothStep(0f, 1f, _keyPromptAlpha);
             float t = _keyPromptTime;
 
-            // Затемнённая полоса для фокуса
-            float centerY = Screen.height * 0.64f;
+            // Затемнённая полоса для фокуса (выше нижней подсказки, чтобы текст под клавишей с ней не пересекался)
+            float centerY = Screen.height * KeyPromptCenter;
             DrawRect(new Rect(0f, centerY - 160f * scale, Screen.width, 320f * scale), new Color(0f, 0f, 0f, 0.5f * alpha));
             DrawRect(new Rect(0f, centerY - 160f * scale, Screen.width, 3f * scale), new Color(accentColor.r, accentColor.g, accentColor.b, 0.7f * alpha));
             DrawRect(new Rect(0f, centerY + 157f * scale, Screen.width, 3f * scale), new Color(accentColor.r, accentColor.g, accentColor.b, 0.7f * alpha));
@@ -521,6 +521,10 @@ namespace Adilet
             GUI.color = previous;
         }
 
+        /// <summary>Центр полосы большой подсказки клавиши (доля высоты экрана) и её нижний край.</summary>
+        private const float KeyPromptCenter = 0.57f;
+        private static float KeyBandBottom(float scale) => Screen.height * KeyPromptCenter + 160f * scale;
+
         private void DrawHint(float scale)
         {
             if (_hintAlpha <= 0.001f || string.IsNullOrEmpty(_hint) || DialogueActive)
@@ -533,6 +537,9 @@ namespace Adilet
             float width = Mathf.Min(Screen.width * 0.8f, size.x + 60f * scale);
             float height = size.y + 26f * scale;
             var rect = new Rect((Screen.width - width) * 0.5f, Screen.height * 0.8f - height, width, height);
+            // Большая подсказка клавиши на экране и полоса задевает эту плашку — плашка на это время гаснет
+            if (_keyPromptAlpha > 0.001f && !_keyPromptCompact && rect.y < KeyBandBottom(scale))
+                GUI.color = new Color(1f, 1f, 1f, _hintAlpha * (1f - Mathf.SmoothStep(0f, 1f, _keyPromptAlpha)));
             DrawPanel(rect, scale);
             GUI.Label(rect, _hint, _hintStyle);
 
