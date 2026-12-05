@@ -28,6 +28,8 @@ namespace Adilet
         [SerializeField] private Vector2 carHalfSize = new(3.6f, 3.6f);
         [Tooltip("Круглая платформа: радиус, внутри которого игрок «на платформе» (0 — квадрат carHalfSize).")]
         [SerializeField] private float carRadius;
+        [Tooltip("Стрелка «сюда» над платформой: видна, пока лифт проснулся и ждёт героиню (на платформе — гаснет).")]
+        [SerializeField] private GameObject readyArrow;
         [Tooltip("Огни, которые зажигаются, когда лифт просыпается.")]
         [SerializeField] private GameObject[] sleepingLights;
         [Tooltip("Частицы вокруг платформы (мировые): чем быстрее едем, тем больше.")]
@@ -96,6 +98,8 @@ namespace Adilet
                 promptText = "Подняться на лифте";
 
             SetLights(false);
+            if (readyArrow != null)
+                readyArrow.SetActive(false);
         }
 
         private void SetLights(bool on)
@@ -110,6 +114,13 @@ namespace Adilet
         protected override void Update()
         {
             base.Update();
+
+            if (readyArrow != null)
+            {
+                bool show = _state == LiftState.Ready && !PlayerOnCar();
+                if (readyArrow.activeSelf != show)
+                    readyArrow.SetActive(show);
+            }
 
             if (speedParticles != null)
             {
