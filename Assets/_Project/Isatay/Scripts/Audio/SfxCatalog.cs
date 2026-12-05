@@ -10,7 +10,7 @@ namespace Isatay
         // Героиня
         SwordSwing, SwordHit, Shot, ShotImpact, Dash, Footstep, PlayerHurt, PlayerDeath, SuperCharge, SuperBeam,
         // Души, апгрейды, интерфейс
-        SoulPickup, UpgradeChosen, UiClick, MenuOpen, Hint,
+        SoulPickup, UpgradeChosen, UiClick, MenuOpen, Hint, DiceRoll,
         // Мир
         Lift, BarrierUp, BarrierDown,
         // Фон
@@ -72,6 +72,7 @@ namespace Isatay
             [Sfx.UiClick]       = new Cue(0.45f, 0.03f, 0.05f, 0f, priority: 24),
             [Sfx.MenuOpen]      = new Cue(0.5f, 0f, 0.2f, 0f, priority: 24),
             [Sfx.Hint]          = new Cue(0.35f, 0f, 1.5f, 0f),
+            [Sfx.DiceRoll]      = new Cue(0.8f, 0.04f, 0.3f, 0f, priority: 40, maxLength: 2f),
 
             [Sfx.Lift]          = new Cue(0.9f, 0.03f, 1f, 0.4f),
             [Sfx.BarrierUp]     = new Cue(0.6f, 0.04f, 0.3f, 0.5f),

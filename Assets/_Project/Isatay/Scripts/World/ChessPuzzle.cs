@@ -46,6 +46,11 @@ namespace Isatay
         [SerializeField] private string resetHintText = "Подсказка: верни фигуры камнем сброса — и попробуй ладьёй";
         [SerializeField] private Color hintColor = new(1f, 0.85f, 0.45f);
 
+        [Header("Автопомощь")]
+        [Tooltip("Сколько секунд героиня у доски ничего не двигает, прежде чем ладья сама дойдёт до мата и король расколется. 0 — выключено.")]
+        [SerializeField] private float autoSolveDelay = 25f;
+        [SerializeField] private string autoSolveText = "Башня сама подсказала ход";
+
         private TestPlayer _player;
         private Camera _camera;
         private InputAction _move;
@@ -60,6 +65,8 @@ namespace Isatay
         private Vector2Int _hintTarget;
         private readonly List<GameObject> _hintMarks = new();
         private Transform _hintDiamond;
+        private float _thinkTime;
+        private bool _autoSolving;
 
         /// <summary>Мат поставлен — фигуры больше не двигаются (решена головоломка, когда подобран ключ).</summary>
         public bool IsMated { get; private set; }
@@ -90,6 +97,7 @@ namespace Isatay
         public void ResetBoard(bool effects)
         {
             StopHint();
+            _thinkTime = 0f;
             foreach (var p in pieces)
             {
                 p.Cell = p.StartCell;
@@ -110,6 +118,9 @@ namespace Isatay
 
             ShowIntroWhenNear();
             UpdateHint();
+            UpdateAutoSolve();
+            if (_autoSolving)
+                return;   // ладья идёт сама — толкать фигуры нельзя
 
             if (!TryGetPush(out var piece, out var dir, out float lateral))
             {
@@ -151,6 +162,7 @@ namespace Isatay
 
             piece.Cell = target;
             StopHint();
+            _thinkTime = 0f;
             piece.SlideTo(CellToWorld(target), slideDuration);
             ImpactVfx.Dust(piece.transform.position, 1.1f, 8);
             TopDownCamera.Shake(0.12f);
@@ -274,6 +286,88 @@ namespace Isatay
             else
                 CreateHintMarks();
             _idleTime = 0f;
+        }
+
+        /// <summary>Героиня долго думает у доски — ладья сама доходит до мата, и король раскалывается.</summary>
+        private void UpdateAutoSolve()
+        {
+            if (autoSolveDelay <= 0f || _autoSolving)
+                return;
+            if (!PlayerAtBoard() || !_player.InputEnabled)
+            {
+                _thinkTime = 0f;
+                return;
+            }
+            _thinkTime += Time.deltaTime;
+            if (_thinkTime >= autoSolveDelay)
+                StartCoroutine(AutoSolve());
+        }
+
+        private System.Collections.IEnumerator AutoSolve()
+        {
+            _autoSolving = true;
+            StopHint();
+
+            var rook = FindMatingRook(out var target);
+            if (rook == null)
+            {
+                // Фигуры сдвинуты в тупик: возвращаем доску на место и берём ход оттуда
+                ResetBoard(true);
+                yield return new WaitForSeconds(1f);
+                rook = FindMatingRook(out target);
+            }
+            if (rook == null)
+            {
+                _autoSolving = false;
+                _thinkTime = 0f;
+                yield break;
+            }
+
+            GameHud.ShowHint(autoSolveText, 3f);
+            yield return new WaitForSeconds(0.6f);
+            foreach (var cell in RookPath(rook.Cell, target))
+            {
+                rook.Cell = cell;
+                rook.SlideTo(CellToWorld(cell), slideDuration);
+                ImpactVfx.Dust(rook.transform.position, 1.1f, 8);
+                TopDownCamera.Shake(0.12f);
+                while (rook.IsMoving)
+                    yield return null;
+            }
+
+            _autoSolving = false;
+            _thinkTime = 0f;
+            Evaluate(rook);   // мат, король раскалывается (Mate → KillKing)
+        }
+
+        /// <summary>Путь ладьи по свободным клеткам (поиск в ширину), без стартовой клетки.</summary>
+        private List<Vector2Int> RookPath(Vector2Int from, Vector2Int to)
+        {
+            var prev = new Dictionary<Vector2Int, Vector2Int> { [from] = from };
+            var queue = new Queue<Vector2Int>();
+            queue.Enqueue(from);
+            while (queue.Count > 0)
+            {
+                var c = queue.Dequeue();
+                if (c == to)
+                    break;
+                foreach (var d in RookDirs)
+                {
+                    var n = c + d;
+                    if (!Inside(n) || prev.ContainsKey(n) || PieceAt(n) != null)
+                        continue;
+                    prev[n] = c;
+                    queue.Enqueue(n);
+                }
+            }
+
+            var path = new List<Vector2Int>();
+            if (!prev.ContainsKey(to))
+                return path;
+            for (var c = to; c != from; c = prev[c])
+                path.Add(c);
+            path.Reverse();
+            return path;
         }
 
         private void StopHint()
