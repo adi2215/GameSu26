@@ -139,6 +139,7 @@ namespace Isatay.EditorTools
 
         private const float LairWallHeight = 14f;
         private const float LairGapHalfAngle = 10f;
+        private const float LairFloorDepth = 1.8f;   // ширина пола под стеной по радиусу (1.7 м внутрь + 0.1 м под стену)
 
         /// <summary>Кольцевая стена логова: тёмная кладка с бирюзовыми щелями и паутиной. Ближняя к камере часть растворяется.</summary>
         private static void BuildLairWall(Transform parent, Vector3 center, float innerRadius, float entranceYaw, Mats m)
@@ -161,6 +162,13 @@ namespace Isatay.EditorTools
                 var seg = CreateBlock(PrimitiveType.Cube, "Wall_" + i, root, Vector3.zero,
                     new Vector3(chord, LairWallHeight + below, thickness), wallMat, true);
                 seg.transform.SetPositionAndRotation(center + dir * (innerRadius + thickness * 0.5f) + Vector3.up * ((LairWallHeight - below) * 0.5f), rot);
+
+                // Пол под стеной: меш палубы (цилиндр-многогранник) кончается раньше стены, и между ними оставалась
+                // щель ~1 м, в которую героиня проваливалась. Плита закрывает её: уходит под палубу и под стену,
+                // сверху на 3 см ниже палубы (без мерцания)
+                var floorTile = CreateBlock(PrimitiveType.Cube, "Floor_" + i, root, Vector3.zero,
+                    new Vector3(chord, 0.75f, LairFloorDepth), m.FloorDark, true);
+                floorTile.transform.SetPositionAndRotation(center + dir * (innerRadius - LairFloorDepth * 0.5f + 0.1f) + Vector3.down * 0.405f, rot);
 
                 // Бирюзовые щели (в тон брюшку) и рваные нити паутины по стене
                 if (i % 5 == 0)

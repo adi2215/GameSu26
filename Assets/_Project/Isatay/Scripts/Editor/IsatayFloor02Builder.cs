@@ -847,8 +847,8 @@ namespace Isatay.EditorTools
         private static void BuildGhosts(Mats m)
         {
             var root = new GameObject("Ghosts").transform;
-            // Души стоят кучками — как на этаже 1 (Adilet.SoulPickup): подошла героиня — души тянутся к ней,
-            // вселяются и копятся в SoulBank; за 4 души — дар по Tab (SoulGifts). Не возрождаются.
+            // Души (Adilet.SoulPickup): подошла героиня — душа тянется к ней, вселяется и копится в SoulBank;
+            // накопила — дар по Tab (SoulGifts). Не возрождаются.
             var tints = new[] { new Color(1f, 1f, 1f, 0.93f), new Color(0.98f, 0.98f, 1f, 0.93f), new Color(1f, 0.99f, 0.97f, 0.93f) };
             int index = 0;
             void Spawn(string name, Vector3 anchor)
@@ -878,18 +878,13 @@ namespace Isatay.EditorTools
                 }
             }
 
-            Cluster("Souls_Bridge", new Vector3(-1.2f, FloorY, 40f), 2); // в 6.5 м от точки прибытия
-            Cluster("Souls_Center_W", PlatformCenter + new Vector3(-9f, 0f, 5f), 2);
-            Cluster("Souls_Center_E", PlatformCenter + new Vector3(9f, 0f, -6f), 2);
-            // Кучка на каждой дальней платформе — манят свернуть в развилку
+            // Всего три души на этаж, по одной на дальних платформах в разных сторонах:
+            // северо-запад (обелиск), юго-запад (монолит), юго-восток (руины)
             foreach (var pad in Pads)
             {
-                if (pad.Decor == Decor.Fork || pad.Decor == Decor.CentralRunes || pad.Decor == Decor.Arena)
+                if (pad.Decor != Decor.Obelisk && pad.Decor != Decor.Monolith && pad.Decor != Decor.Ruins)
                     continue;
-                if (pad.Decor == Decor.Puzzle)
-                    Cluster("Souls_" + pad.Name, pad.Center + new Vector3(9.5f, 0f, 0f), 2); // сбоку от доски
-                else
-                    Cluster("Souls_" + pad.Name, pad.Center + new Vector3(1.5f, 0f, 1.5f), 2);
+                Cluster("Souls_" + pad.Name, pad.Center + new Vector3(1.5f, 0f, 1.5f), 1);
             }
         }
 

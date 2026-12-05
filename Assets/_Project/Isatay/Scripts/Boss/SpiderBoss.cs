@@ -57,8 +57,8 @@ namespace Isatay
         [Header("Смерть")]
         [SerializeField] private float collapseTime = 1.4f;
         [SerializeField] private float soulInterval = 0.12f;
-        [Tooltip("Сколько душ не улетает, а падает на пол — их можно собрать (сила ульты).")]
-        [SerializeField] private int soulsLeftBehind = 6;
+        [Tooltip("Сколько душ всего падает на пол за весь бой (на отметках здоровья и при смерти) — их можно собрать. Остальные улетают свободными.")]
+        [SerializeField, Min(0)] private int totalSoulPickups = 3;
 
         public Material WebMaterial => webMaterial;
         public Material ThreadMaterial => threadMaterial != null ? threadMaterial : webMaterial;
@@ -205,6 +205,7 @@ namespace Isatay
         private float _roar;
         private float _emberBase;
         private bool _dying;
+        private int _pickupsGiven;   // сколько душ уже упало на пол в этом бою
         private int _front1L = -1, _front1R = -1, _front2L = -1, _front2R = -1;
         private readonly float[] _weights = new float[8];
         private Vector3 _abdomenBaseScale = Vector3.one;
@@ -405,11 +406,13 @@ namespace Isatay
         /// <summary>
         /// Сбита часть здоровья (BossCheckpoints): из сот по очереди вырывается доля душ (их всего / parts).
         /// pickups из них падают на пол — их можно забрать прямо в бою; остальные улетают свободными.
+        /// Одна душа из общего запаса (totalSoulPickups) всегда оставлена на смерть паука.
         /// </summary>
-        public void ReleaseSegmentSouls(int parts, int pickups = 2)
+        public void ReleaseSegmentSouls(int parts, int pickups = 1)
         {
             if (_dying)
                 return;
+            pickups = Mathf.Clamp(pickups, 0, Mathf.Max(0, totalSoulPickups - _pickupsGiven - 1));
             var caged = new List<CagedSoul>();
             foreach (var soul in souls)
                 if (soul != null && !soul.IsFree)
@@ -444,7 +447,10 @@ namespace Isatay
                 // Падающие вперемешку с улетающими: 2-я, 4-я…
                 bool drop = dropped < pickups && (i % 2 == 1 || escaping.Count - i <= pickups - dropped);
                 if (drop)
+                {
                     dropped++;
+                    _pickupsGiven++;
+                }
                 Vector3 home = Vector3.zero;
                 if (drop)
                 {
@@ -811,10 +817,13 @@ namespace Isatay
                 int j = Random.Range(0, i + 1);
                 (order[i], order[j]) = (order[j], order[i]);
             }
-            // Часть душ ослабла: падает на пол вокруг паука, их можно забрать. Перемешаны с улетающими
+            // Часть душ ослабла: падает на пол вокруг паука, их можно забрать. Перемешаны с улетающими.
+            // Столько, чтобы за весь бой на пол упало ровно totalSoulPickups (часть уже упала на отметках)
+            int leftBehind = Mathf.Min(Mathf.Max(0, totalSoulPickups - _pickupsGiven), order.Count);
             var fallen = new HashSet<CagedSoul>();
-            for (int i = 0; i < Mathf.Min(soulsLeftBehind, order.Count); i++)
-                fallen.Add(order[(i * order.Count) / Mathf.Max(1, soulsLeftBehind)]);
+            for (int i = 0; i < leftBehind; i++)
+                fallen.Add(order[(i * order.Count) / leftBehind]);
+            _pickupsGiven += leftBehind;
             int dropped = 0;
             foreach (var soul in order)
             {
@@ -857,6 +866,7 @@ namespace Isatay
         {
             StopAllCoroutines();
             _dying = false;
+            _pickupsGiven = 0;
             DeathFinished = false;
             Climb.onWall = false;
             if (legs != null)

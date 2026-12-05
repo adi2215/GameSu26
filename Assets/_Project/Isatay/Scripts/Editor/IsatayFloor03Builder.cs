@@ -654,12 +654,12 @@ namespace Isatay.EditorTools
                 }
             }
             Vector3 Y(Vector3 v, float rise = 0f) => v + Vector3.up * (Y3 + rise);
-            Cluster("Souls_Dock", Y(LiftXZ + new Vector3(-9f, 0f, 2f)), 3);
-            Cluster("Souls_NE", Y(Dir(45f * Mathf.Deg2Rad) * Ring3), 4);
-            Cluster("Souls_NW", Y(Dir(315f * Mathf.Deg2Rad) * Ring3), 4);
-            Cluster("Souls_East", Y(Dir(90f * Mathf.Deg2Rad) * (Ring3 + RingWidth3 * 0.5f + 10.5f) + new Vector3(0f, 0f, -3f), 2f), 4);
-            Cluster("Souls_West", Y(Dir(270f * Mathf.Deg2Rad) * (Ring3 + RingWidth3 * 0.5f + 10.5f) + new Vector3(0f, 0f, 3f), -2f), 4);
-            Cluster("Souls_Sanctum", Y(new Vector3(6.5f, 0f, -7f), SanctumRise), 3);
+            // Всего пять душ на этаж: по одной на каждой стороне кольца и одна у святилища
+            Cluster("Souls_NE", Y(Dir(45f * Mathf.Deg2Rad) * Ring3), 1);
+            Cluster("Souls_NW", Y(Dir(315f * Mathf.Deg2Rad) * Ring3), 1);
+            Cluster("Souls_East", Y(Dir(90f * Mathf.Deg2Rad) * (Ring3 + RingWidth3 * 0.5f + 10.5f) + new Vector3(0f, 0f, -3f), 2f), 1);
+            Cluster("Souls_West", Y(Dir(270f * Mathf.Deg2Rad) * (Ring3 + RingWidth3 * 0.5f + 10.5f) + new Vector3(0f, 0f, 3f), -2f), 1);
+            Cluster("Souls_Sanctum", Y(new Vector3(6.5f, 0f, -7f), SanctumRise), 1);
         }
     }
 }
