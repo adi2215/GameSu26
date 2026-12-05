@@ -83555,8 +83555,8 @@ MonoBehaviour:
   grandDamage: 35
   telegraphTime: 1.25
   hitPadding: 0.35
-  lineCount: 9
-  lineSpacing: 3
+  lineCount: 6
+  lineSpacing: 5
   grandArmLength: 16
   orbDamage: 10
   orbSpeed: 11
