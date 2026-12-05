@@ -39,7 +39,9 @@ namespace Isatay
         private const float IntensityFall = 0.07f;
         private const float LayerFade = 1.4f;         // скорость выхода слоя (1/сек)
         private const float AmbientDuck = 0.92f;      // на сколько глушим эмбиент на пике боя
-        private const float StartDelay = 0.15f;
+        private const float StartDelay = 0.08f;
+        private const float StartIntensity = 0.62f;   // бой начинается сразу с «экшна»: бас, ударные и арпеджио на полную
+        private const float BaseIntensity = 0.62f;    // уровень боя без потерь и урона; тяжёлые ударные и лид — по ходу боя
 
         private static readonly FieldInfo AmbientVolumeField =
             typeof(MusicPlayer).GetField("volume", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -47,6 +49,7 @@ namespace Isatay
         private AudioSource[] _layers;
         private float[] _layerGain;
         private AudioSource _oneShot;
+        private AudioSource _startShot;   // стингер начала боя: стартует в тот же dsp-момент, что и слои
         private AudioClip _startStinger, _victoryStinger;
         private bool _ready;
 
@@ -63,6 +66,7 @@ namespace Isatay
         private float _intensity;
         private float _hurt;
         private float _spike;
+        private float _duck;
         private int _lastPhase;
 
         /// <summary>Для отладки: состояние в одну строку.</summary>
@@ -112,6 +116,11 @@ namespace Isatay
             _oneShot.playOnAwake = false;
             _oneShot.spatialBlend = 0f;
             _oneShot.priority = 16;
+            _startShot = gameObject.AddComponent<AudioSource>();
+            _startShot.playOnAwake = false;
+            _startShot.loop = false;
+            _startShot.spatialBlend = 0f;
+            _startShot.priority = 16;
             _startStinger = Resources.Load<AudioClip>(ResourceFolder + "/stinger_start");
             _victoryStinger = Resources.Load<AudioClip>(ResourceFolder + "/stinger_victory");
             _ready = true;
@@ -151,7 +160,7 @@ namespace Isatay
             }
 
             if (fighting && !_playing)
-                StartLayers();
+                StartLayers(target);
 
             if (_playing)
             {
@@ -165,9 +174,7 @@ namespace Isatay
                 float level = GameSettings.MusicVolume * _master;
                 for (int i = 0; i < _layers.Length; i++)
                 {
-                    var range = LayerRanges[i];
-                    float want = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(range.x, range.y, _intensity));
-                    _layerGain[i] = Mathf.MoveTowards(_layerGain[i], want, LayerFade * dt);
+                    _layerGain[i] = Mathf.MoveTowards(_layerGain[i], LayerTarget(i), LayerFade * dt);
                     _layers[i].volume = _layerGain[i] * level;
                 }
 
@@ -244,7 +251,7 @@ namespace Isatay
             float lost = 1f - Mathf.Clamp01(lowestHp);
             float phase = active.PhaseCount > 1 ? active.PhaseIndex / (float)(active.PhaseCount - 1) : 0f;
             float playerHp = _player != null && _player.Health != null ? _player.Health.Normalized : 1f;
-            target = 0.36f + lost * 0.28f + phase * 0.18f + _spike * 0.25f + _hurt * 0.20f + (playerHp < 0.35f ? 0.12f : 0f);
+            target = BaseIntensity + lost * 0.28f + phase * 0.18f + _spike * 0.25f + _hurt * 0.20f + (playerHp < 0.35f ? 0.12f : 0f);
             target = Mathf.Clamp01(target);
         }
 
@@ -284,21 +291,35 @@ namespace Isatay
 
         // --- Проигрывание ---------------------------------------------------------------------------
 
-        private void StartLayers()
+        private void StartLayers(float target)
         {
+            // Без нарастания: слои сразу на громкости, соответствующей интенсивности, и все с первой доли петли
+            _master = 1f;
+            _intensity = Mathf.Max(StartIntensity, target);
+            _fadeOutRate = 0.35f;
+            float level = GameSettings.MusicVolume * _master;
             double start = AudioSettings.dspTime + StartDelay;
             for (int i = 0; i < _layers.Length; i++)
             {
-                _layerGain[i] = 0f;
-                _layers[i].volume = 0f;
+                _layerGain[i] = LayerTarget(i);
+                _layers[i].volume = _layerGain[i] * level;
                 _layers[i].timeSamples = 0;
                 _layers[i].PlayScheduled(start);
             }
-            _master = 0f;
-            _intensity = 0.3f;
-            _fadeOutRate = 0.35f;
             _playing = true;
-            PlayStinger(_startStinger, 0.8f);
+
+            if (_startStinger != null)
+            {
+                _startShot.clip = _startStinger;
+                _startShot.volume = 0.8f * GameSettings.MusicVolume;
+                _startShot.PlayScheduled(start);
+            }
+        }
+
+        private float LayerTarget(int i)
+        {
+            var range = LayerRanges[i];
+            return Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(range.x, range.y, _intensity));
         }
 
         private void StopLayers()
@@ -323,7 +344,8 @@ namespace Isatay
         {
             if (_ambient == null || AmbientVolumeField == null)
                 return;
-            AmbientVolumeField.SetValue(_ambient, _ambientBase * (1f - AmbientDuck * _master));
+            _duck = Mathf.MoveTowards(_duck, _master, Time.unscaledDeltaTime * 4f);   // ~0.25 с вместо щелчка
+            AmbientVolumeField.SetValue(_ambient, _ambientBase * (1f - AmbientDuck * _duck));
         }
 
         private void RestoreAmbient()
