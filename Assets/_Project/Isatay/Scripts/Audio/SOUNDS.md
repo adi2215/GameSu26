@@ -44,6 +44,7 @@
 | `super_beam.mp3` | SuperBeam | [laser-beam-01](https://sfxmint.com/sounds/laser-beam-01) | `72628a829c69b59324f632461c735f7283a2e4c7a62c6070eb63cd13bf9b825c` |  |
 | `upgrade_chosen.mp3` | UpgradeChosen | [logo-reveal-04](https://sfxmint.com/sounds/logo-reveal-04) | `e20eee25cc04988dc1d4d29289cb037d382ecc3d100621726b190308405b1932` |  |
 | `menu_open.mp3` | MenuOpen | [ui-modal-23](https://sfxmint.com/sounds/ui-modal-23) | `79e40ab345466da6aa89d1824eafe9356932418f841b341ef584d55ff8e36808` |  |
+| `dice_roll.mp3` | DiceRoll | [impact-dice-roll-15](https://sfxmint.com/sounds/impact-dice-roll-15) | `63689396247f7c232ced93af946adedd282b6e042659b610b79f86a8ab95efc6` |  |
 | `ambience_sky.mp3` | AmbienceSky | [blizzard-wind-02](https://sfxmint.com/sounds/blizzard-wind-02) | `682b010aa7ca395786119b847a0fe748f4ee8a2150119dcb39c8bbc4ca390c75` |  |
 | `ambience_mine.mp3` | AmbienceMine | [horror-ambience-dark-81](https://sfxmint.com/sounds/horror-ambience-dark-81) | оригинал `7ea9adae432a5c4feb573489897eac1fc1d708335227d4da18084ef7842aa74f`<br>файл `bf247666a5b2ef79e4dc2128ea0951ff0455bc90e0cf9d1315ac553bb9943386` | громкость `volume=10.6dB` (пик −12.1 → −1.7 dBFS) |
 | `slime_death.mp3` | SlimeDeath | [creature-death-05](https://sfxmint.com/sounds/creature-death-05) | `7097ff9f6088602cda8a452b92368c5add72ba0b2b2213567649c9f9dcc5ab86` |  |
@@ -62,6 +63,9 @@
 | `slime_hop.mp3` | SlimeHop | [cartoon-splat-01](https://sfxmint.com/sounds/cartoon-splat-01) | оригинал `cd00a5167c5fac2961ab7bf52569a978cf5a3480e1706337468e5b0dce6d5747`<br>файл `5a17acea33fa5f19648f6feac012432e719d10ff6add05171227a7575e8c6730` | тихий файл: `atrim=0:0.55, afade=t=out:st=0.4:d=0.15, volume=14.6dB` |
 | `boss_rage.mp3` | BossRage | [horror-growl-11](https://sfxmint.com/sounds/horror-growl-11) | `5acf70a5473deb01cad3e3073a4de9ae8aa7ca8d238186f6c246d99288aebea5` |  |
 | `victory.mp3` | Victory | [instrument-chime-bar-45](https://sfxmint.com/sounds/instrument-chime-bar-45) | `4e19efe0e2d46ebe0a6637745ad71e463e88f5ea5a274b6dc4561e2f9fb10ec8` |  |
+
+«Бросок судьбы» (Tab, `SoulDiceRoll` Адилета): лоток выехал — `menu_open` тише и ниже; бросок — `dice_roll` (обрезается на 2 с настройкой `Cue.MaxLength`, сам файл не менялся);
+выпавшее число — `soul_pickup` с тоном от числа (1–20), «20» — `victory`, «1» — `player_death`. Хук — `GameAudioHooks.UpdateDice` (фазы читаются через reflection).
 
 ## Сгенерированные звуки (не CC0)
 

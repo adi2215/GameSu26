@@ -36,6 +36,9 @@ namespace Isatay
         private static readonly FieldInfo HudCardTimerField = typeof(GameHud).GetField("_cardTimer", Inst);
         private static readonly FieldInfo HudTitleField = typeof(GameHud).GetField("_title", Inst);
         private static readonly FieldInfo MenuFocusField = typeof(MainMenu).GetField("_focus", Inst);
+        private static readonly FieldInfo DiceInstanceField = typeof(SoulDiceRoll).GetField("_instance", Stat);
+        private static readonly FieldInfo DicePhaseField = typeof(SoulDiceRoll).GetField("_phase", Inst);
+        private static readonly FieldInfo DiceListField = typeof(SoulDiceRoll).GetField("_dice", Inst);
 
         // enum Phase у VelaSuperLaser: Ready, Charging, Firing, Cooldown
         private const int LaserReady = 0, LaserCharging = 1, LaserFiring = 2;
@@ -74,6 +77,7 @@ namespace Isatay
         // Интерфейс
         private MainMenu _menu;
         private bool _menuOpen, _cardsOpen;
+        private int _dicePhase;
         private int _menuFocus = -1;
         private string _title;
         private float _cardTimer;
@@ -555,6 +559,8 @@ namespace Isatay
                 GameAudio.Play(Sfx.MenuOpen);
             _cardsOpen = cardsOpen;
 
+            UpdateDice();
+
             var hud = HudInstanceField?.GetValue(null) as GameHud;
             if (hud == null)
                 return;
@@ -567,6 +573,45 @@ namespace Isatay
             if (!string.IsNullOrEmpty(title) && title != _title && Time.unscaledTime - _lastDefeat < 20f)
                 StartCoroutine(VictoryAfter(Mathf.Max(0f, _lastDefeat + 2.5f - Time.unscaledTime)));
             _title = title;
+        }
+
+        // enum Phase у SoulDiceRoll («Бросок судьбы» по Tab): Closed, Waiting, Rolling, Settling, Result, Leaving
+        private void UpdateDice()
+        {
+            var dice = DiceInstanceField?.GetValue(null) as SoulDiceRoll;
+            int phase = dice != null && DicePhaseField != null ? (int)DicePhaseField.GetValue(dice) : 0;
+            if (phase == _dicePhase)
+                return;
+            _dicePhase = phase;
+            switch (phase)
+            {
+                case 1: // лоток с костями выехал
+                    GameAudio.Play(Sfx.MenuOpen, 0.6f, 0.85f);
+                    break;
+                case 2: // игрок бросил: кости катятся ~1.6 с и подскакивают по лотку
+                    GameAudio.Play(Sfx.DiceRoll);
+                    break;
+                case 4: // выпало число
+                    PlayDiceResult(dice);
+                    break;
+            }
+        }
+
+        private static void PlayDiceResult(SoulDiceRoll dice)
+        {
+            int value = 0;
+            if (DiceListField?.GetValue(dice) is System.Collections.IList list && list.Count > 0)
+            {
+                var resultField = list[0].GetType().GetField("Result");
+                if (resultField != null)
+                    value = (int)resultField.GetValue(list[0]) + 1;
+            }
+            if (value >= 20)
+                GameAudio.Play(Sfx.Victory, 0.9f);                       // критический успех
+            else if (value == 1)
+                GameAudio.Play(Sfx.PlayerDeath, 0.55f, 0.9f);            // провал
+            else
+                GameAudio.Play(Sfx.SoulPickup, 0.6f, 0.9f + value / 20f * 0.35f); // чем больше число, тем выше тон
         }
 
         private static IEnumerator VictoryAfter(float delay)
