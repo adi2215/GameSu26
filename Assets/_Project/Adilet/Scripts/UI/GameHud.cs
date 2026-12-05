@@ -54,9 +54,9 @@ namespace Adilet
 
         // Большая подсказка клавиши (обучение)
         private string _keyPrompt, _keyPromptTitle, _keyPromptText;
-        private bool _keyPromptOn;
+        private bool _keyPromptOn, _keyPromptCompact;
         private float _keyPromptAlpha, _keyPromptTime;
-        private GUIStyle _keyCapStyle, _keyTitleStyle, _keyTextStyle;
+        private GUIStyle _keyCapStyle, _keyTitleStyle, _keyTextStyle, _keyCapSmallStyle, _keyTitleSmallStyle, _keyTextSmallStyle;
 
         private string _speaker;
         private string[] _lines;
@@ -113,11 +113,15 @@ namespace Adilet
             _instance._cardTimer = _instance._cardDuration;
         }
 
-        /// <summary>Большая подсказка клавиши посреди экрана (обучение): клавиша пульсирует, от неё расходятся рамки.</summary>
-        public static void ShowKeyPrompt(string key, string title, string text)
+        /// <summary>
+        /// Подсказка клавиши (обучение): клавиша пульсирует, от неё расходятся рамки. compact = false — большая, посреди
+        /// экрана (как у Q); true — небольшая плашка сверху по центру (клавиша слева, заголовок и текст справа), не закрывает игру.
+        /// </summary>
+        public static void ShowKeyPrompt(string key, string title, string text, bool compact = false)
         {
             if (_instance == null)
                 return;
+            _instance._keyPromptCompact = compact;
             _instance._keyPrompt = key;
             _instance._keyPromptTitle = title;
             _instance._keyPromptText = text;
@@ -360,6 +364,11 @@ namespace Adilet
         {
             if (_keyPromptAlpha <= 0.001f || string.IsNullOrEmpty(_keyPrompt))
                 return;
+            if (_keyPromptCompact)
+            {
+                DrawKeyPromptCompact(scale);
+                return;
+            }
 
             var previous = GUI.color;
             float alpha = Mathf.SmoothStep(0f, 1f, _keyPromptAlpha);
@@ -400,6 +409,52 @@ namespace Adilet
                 _keyTextStyle.normal.textColor = new Color(1f, 1f, 1f, alpha * (0.75f + 0.25f * Mathf.Sin(t * 6f)));
                 GUI.Label(new Rect(0f, capRect.yMax + 16f * scale, Screen.width, 48f * scale), _keyPromptText, _keyTextStyle);
             }
+
+            GUI.color = previous;
+        }
+
+        /// <summary>Небольшая плашка сверху по центру: тёмная клавиша со светлой рамкой, справа — заголовок и текст.</summary>
+        private void DrawKeyPromptCompact(float scale)
+        {
+            var previous = GUI.color;
+            float alpha = Mathf.SmoothStep(0f, 1f, _keyPromptAlpha);
+            float t = _keyPromptTime;
+            float slide = (1f - alpha) * 24f * scale;
+
+            float capHeight = 54f * scale;
+            float capWidth = _keyPrompt.Length > 1 ? capHeight * (0.55f + 0.5f * _keyPrompt.Length) : capHeight;
+            var textSize = _keyTextSmallStyle.CalcSize(new GUIContent(_keyPromptText ?? ""));
+            var titleSize = _keyTitleSmallStyle.CalcSize(new GUIContent(Spaced(_keyPromptTitle ?? "", 0.5f)));
+            float textWidth = Mathf.Max(textSize.x, titleSize.x);
+            float panelWidth = 36f * scale + capWidth + 22f * scale + textWidth + 30f * scale;
+            float panelHeight = 92f * scale;
+            var panel = new Rect((Screen.width - panelWidth) * 0.5f, Screen.height * 0.13f - slide, panelWidth, panelHeight);
+
+            DrawRect(panel, new Color(0.02f, 0.025f, 0.05f, 0.72f * alpha));
+            DrawRect(new Rect(panel.x, panel.y, panel.width, Mathf.Max(1f, 2f * scale)), new Color(accentColor.r, accentColor.g, accentColor.b, 0.7f * alpha));
+            DrawRect(new Rect(panel.x, panel.yMax - Mathf.Max(1f, 2f * scale), panel.width, Mathf.Max(1f, 2f * scale)),
+                new Color(accentColor.r, accentColor.g, accentColor.b, 0.7f * alpha));
+
+            float pulse = 1f + 0.05f * Mathf.Sin(t * 7f);
+            var capRect = new Rect(panel.x + 30f * scale, panel.center.y - capHeight * 0.5f * pulse, capWidth * pulse, capHeight * pulse);
+            for (int i = 0; i < 2; i++)
+            {
+                float k = Mathf.Repeat(t * 0.8f + i * 0.5f, 1f);
+                float grow = 18f * scale * k;
+                DrawFrame(new Rect(capRect.x - grow, capRect.y - grow, capRect.width + grow * 2f, capRect.height + grow * 2f), Mathf.Max(1f, 2f * scale),
+                    new Color(accentColor.r, accentColor.g, accentColor.b, (1f - k) * 0.6f * alpha));
+            }
+            DrawRect(capRect, new Color(0.06f, 0.07f, 0.11f, 0.95f * alpha));
+            DrawFrame(capRect, Mathf.Max(2f, 3f * scale), new Color(accentColor.r, accentColor.g, accentColor.b, alpha));
+            GUI.color = Color.white;
+            _keyCapSmallStyle.normal.textColor = new Color(1f, 1f, 1f, alpha);
+            GUI.Label(capRect, Spaced(_keyPrompt, 0.5f), _keyCapSmallStyle);
+
+            float textX = capRect.xMax + 22f * scale;
+            _keyTitleSmallStyle.normal.textColor = new Color(accentColor.r, accentColor.g, accentColor.b, alpha);
+            GUI.Label(new Rect(textX, panel.y + 12f * scale, textWidth + 10f * scale, 32f * scale), Spaced(_keyPromptTitle ?? "", 0.5f), _keyTitleSmallStyle);
+            _keyTextSmallStyle.normal.textColor = new Color(1f, 1f, 1f, alpha * (0.8f + 0.2f * Mathf.Sin(t * 5f)));
+            GUI.Label(new Rect(textX, panel.y + 44f * scale, textWidth + 10f * scale, 34f * scale), _keyPromptText ?? "", _keyTextSmallStyle);
 
             GUI.color = previous;
         }
@@ -603,6 +658,12 @@ namespace Adilet
             _keyTitleStyle.wordWrap = false;
             _keyTextStyle = Make(34, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             _keyTextStyle.wordWrap = false;
+            _keyCapSmallStyle = Make(26, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+            _keyCapSmallStyle.wordWrap = false;
+            _keyTitleSmallStyle = Make(24, FontStyle.Bold, TextAnchor.MiddleLeft, accentColor);
+            _keyTitleSmallStyle.wordWrap = false;
+            _keyTextSmallStyle = Make(24, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+            _keyTextSmallStyle.wordWrap = false;
         }
     }
 }

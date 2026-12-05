@@ -5,8 +5,9 @@ namespace Adilet.EditorTools
 {
     /// <summary>
     /// Часть сборки этажа 1: лифт наверх и всё, что видно во время подъёма.
-    /// Лифт — круг лифта Исатая (тот же, что на этаже 2: префаб Isatay/Prefabs/LiftCar — каменная чаша со светящимися швами)
-    /// в каркасе на северной внешней стене Башни (z = 66); внизу и наверху — причалы-кольца, как на этаже 3.
+    /// Лифт — открытая квадратная платформа в каркасе на северной внешней стене Башни (z = 66). Вместо голых кубов —
+    /// модели с текстурами (Floor01LiftModels.cs): каменная плита с фасками и плиточным полом, резная балюстрада,
+    /// тумбы с фонарями, тёмный киль снизу; стойки и балки каркаса — тоже модели.
     /// Старт на уровне пола (мост из зала Стража через проём в стене), остановка на 50 м
     /// у Знака Стража (карточки прокачки), прибытие на 100.3 м — площадка и Врата второго этажа.
     /// «Задник» для подъёма стоит к востоку и западу от лифта — туда смотрит камера в общих планах
@@ -19,11 +20,10 @@ namespace Adilet.EditorTools
         private const float LiftZ = 66f;
         private const float LiftStopHeight = 50f;
         private const float LiftTopHeight = 100.3f;
-        private const string IsatayLiftPrefab = "Assets/_Project/Isatay/Prefabs/LiftCar.prefab";
-        private const float LiftRadius = 3.3f;      // круг лифта Исатая (SM_Lift)
-        private const float LiftCarTop = 0.11f;     // верх круга чуть выше причала — как у Исатая (Floor03Link.LiftCarTop)
-        private const float LiftDockOuter = 6.6f;   // причалы-кольца внизу и наверху
-        private const float ShaftRadius = 5.2f;     // четыре стойки каркаса по бокам от круга (60°, 120°, 240°, 300°)
+        private const float LiftHalf = 4f;          // платформа 8 × 8
+        private const float ShaftPostX = 4.6f;      // стойки каркаса
+        private const float ShaftPostZNear = 61.4f;
+        private const float ShaftPostZFar = 70.6f;
 
         private struct LiftRefs
         {
@@ -88,54 +88,96 @@ namespace Adilet.EditorTools
         {
             var refs = new LiftRefs();
 
-            // Материалы без текстур: на движущейся платформе текстура в мировых координатах «поплыла» бы
-            var metal = PS1("M_F1_LiftMetal", new Color(0.2f, 0.2f, 0.24f), null, 0.25f, 0f, snap: 0f);
-            var trim = PS1("M_F1_LiftTrim", new Color(0.7f, 0.71f, 0.75f), null, 0.25f, 0f, snap: 0f);
-
+            // Материалы с развёрткой меша (не мировой): на движущейся платформе текстура не «плывёт»
+            var lm = CreateLiftMaterials();
             var root = new GameObject("TowerLift").transform;
             root.position = new Vector3(0f, 0f, LiftZ);
             var lights = new System.Collections.Generic.List<GameObject>();
 
-            // --- Движущаяся платформа: тот же круг, что на этаже 2 (префаб Исатая). Без перил — просто круг.
+            // --- Движущаяся платформа 8 × 8: каменная плита с фасками, плиточный пол, балюстрада, тумбы с фонарями, киль
             var car = new GameObject("Car").transform;
             car.SetParent(root, false);
-            var body = car.gameObject.AddComponent<Rigidbody>(); // как у Исатая: кинематический — везёт героиню
-            body.isKinematic = true;
-            body.useGravity = false;
 
-            GameObject carGlow;
-            var liftPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(IsatayLiftPrefab);
-            if (liftPrefab != null)
+            LiftModel("Base", car, new Vector3(0f, -0.75f, 0f), LiftBox(new Vector3(LiftHalf * 2f, 1.5f, LiftHalf * 2f), 0.12f, 0.5f), lm.Stone,
+                new Vector3(LiftHalf * 2f, 1.5f, LiftHalf * 2f));
+            LiftModel("Deck", car, new Vector3(0f, 0.01f, 0f), LiftBox(new Vector3(7.3f, 0.04f, 7.3f), 0.015f, 0.5f), lm.Plate);
+            LiftModel("Keel", car, new Vector3(0f, -1.5f, 0f), LiftFrustum(7.4f, 3.2f, 1.6f, 1f), lm.Dark);
+
+            // Балюстрада по трём сторонам; со стороны Башни (юг) — такая же, но это ворота: уходят в пол, когда открыты
+            const float railOffset = 3.85f, railLength = 7.24f;
+            var rail = LiftBalustrade(railLength, 1f);
+            var railCollider = new Vector3(railLength + 0.5f, 1.1f, 0.3f);
+            var railCenter = new Vector3(0f, 0.55f, 0f);
+            LiftModel("Rail_W", car, new Vector3(-railOffset, 0f, 0f), rail, lm.Rail, railCollider, railCenter).transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            LiftModel("Rail_E", car, new Vector3(railOffset, 0f, 0f), rail, lm.Rail, railCollider, railCenter).transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            LiftModel("Rail_N", car, new Vector3(0f, 0f, railOffset), rail, lm.Rail, railCollider, railCenter);
+            var gateGo = LiftModel("Rail_Gate", car, new Vector3(0f, 0f, -railOffset), rail, lm.Rail, railCollider, railCenter);
+            var gate = gateGo.AddComponent<Gate>();
+            SetVector3(gate, "openOffset", new Vector3(0f, -1.15f, 0f));
+            SetFloat(gate, "duration", 0.9f);
+            SetFloat(gate, "dustRadius", 3f);
+
+            // Тумбы по углам с навершиями
+            var newel = LiftBox(new Vector3(0.46f, 1.3f, 0.46f), 0.05f, 1f);
+            var newelCap = LiftPyramid(0.56f, 0.3f, 1f);
+            foreach (var corner in new[] { new Vector3(-railOffset, 0f, railOffset), new Vector3(railOffset, 0f, railOffset),
+                         new Vector3(-railOffset, 0f, -railOffset), new Vector3(railOffset, 0f, -railOffset) })
             {
-                var model = (GameObject)PrefabUtility.InstantiatePrefab(liftPrefab, car);
-                model.name = "LiftCar";
-                model.transform.localPosition = Vector3.up * LiftCarTop;
-                model.transform.localRotation = Quaternion.identity;
-                var glowT = FindDeep(model.transform, "Lift_Glow");
-                carGlow = glowT != null ? glowT.gameObject : null;
+                LiftModel("Newel", car, corner + Vector3.up * 0.65f, newel, lm.Stone, new Vector3(0.46f, 1.3f, 0.46f));
+                LiftModel("NewelCap", car, corner + Vector3.up * 1.3f, newelCap, lm.Dark);
             }
-            else
+
+            // Огни (зажигаются, когда лифт просыпается)
+            var carLights = new GameObject("Lights").transform;
+            carLights.SetParent(car, false);
+            lights.Add(carLights.gameObject);
+            CreateBlock(PrimitiveType.Cube, "Band_N", carLights, new Vector3(0f, -0.35f, LiftHalf), new Vector3(8.1f, 0.14f, 0.1f), w.Glow, false);
+            CreateBlock(PrimitiveType.Cube, "Band_S", carLights, new Vector3(0f, -0.35f, -LiftHalf), new Vector3(8.1f, 0.14f, 0.1f), w.Glow, false);
+            CreateBlock(PrimitiveType.Cube, "Band_W", carLights, new Vector3(-LiftHalf, -0.35f, 0f), new Vector3(0.1f, 0.14f, 8.1f), w.Glow, false);
+            CreateBlock(PrimitiveType.Cube, "Band_E", carLights, new Vector3(LiftHalf, -0.35f, 0f), new Vector3(0.1f, 0.14f, 8.1f), w.Glow, false);
+            CreateBlock(PrimitiveType.Cube, "RailGlow_W", carLights, new Vector3(-railOffset, 1.12f, 0f), new Vector3(0.1f, 0.04f, railLength), w.Glow, false);
+            CreateBlock(PrimitiveType.Cube, "RailGlow_E", carLights, new Vector3(railOffset, 1.12f, 0f), new Vector3(0.1f, 0.04f, railLength), w.Glow, false);
+            CreateBlock(PrimitiveType.Cube, "RailGlow_N", carLights, new Vector3(0f, 1.12f, railOffset), new Vector3(railLength, 0.04f, 0.1f), w.Glow, false);
+            foreach (var corner in new[] { new Vector3(-railOffset, 1.8f, railOffset), new Vector3(railOffset, 1.8f, railOffset),
+                         new Vector3(-railOffset, 1.8f, -railOffset), new Vector3(railOffset, 1.8f, -railOffset) })
+                CreateBlock(PrimitiveType.Cube, "Lantern", carLights, corner, Vector3.one * 0.32f, w.Lantern, false)
+                    .transform.localRotation = Quaternion.Euler(45f, 0f, 45f);
+            // Знак на полу — простая «звезда-компас»: контур ромба, четыре луча из его углов и камень в середине
+            var sigil = new GameObject("Sigil").transform;
+            sigil.SetParent(carLights, false);
+            sigil.localPosition = Vector3.up * 0.045f;
+            const float sigilHalf = 1.25f; // от центра до угла ромба
+            float edge = sigilHalf * Mathf.Sqrt(2f);
+            for (int i = 0; i < 4; i++)
             {
-                Debug.LogWarning("[Adilet] Нет префаба круга лифта Исатая (" + IsatayLiftPrefab + ") — запусти Tools → Isatay → Build Lift Prefab " +
-                                 "и пересобери лифт. Пока — простой круг.");
-                carGlow = BuildFallbackLiftDisc(car, w, metal, trim);
+                float deg = i * 90f;
+                Vector3 mid = Dir((deg + 45f) * Mathf.Deg2Rad) * (sigilHalf * 0.7071f);
+                CreateBlock(PrimitiveType.Cube, "Edge_" + i, sigil, mid, new Vector3(edge, 0.03f, 0.1f), w.Glow, false)
+                    .transform.localRotation = Quaternion.Euler(0f, deg + 45f, 0f);
+                Vector3 dir = Dir(deg * Mathf.Deg2Rad);
+                CreateBlock(PrimitiveType.Cube, "Ray_" + i, sigil, dir * (sigilHalf + 0.55f), new Vector3(0.1f, 0.03f, 0.9f), w.Glow, false)
+                    .transform.localRotation = Quaternion.Euler(0f, deg, 0f);
             }
-            if (carGlow != null)
-                lights.Add(carGlow);
+            CreateBlock(PrimitiveType.Cube, "Gem", sigil, Vector3.up * 0.01f, new Vector3(0.5f, 0.04f, 0.5f), w.Lantern, false)
+                .transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
+
+            // Стрелка «сюда» над платформой: светится, покачивается и медленно вращается, пока лифт ждёт героиню
+            var arrow = new GameObject("ReadyArrow");
+            arrow.transform.SetParent(car, false);
+            arrow.transform.localPosition = Vector3.up * 3.6f;
+            LiftModel("Head", arrow.transform, Vector3.zero, LiftPyramid(1.1f, 0.9f, 1f), w.Lantern).transform.localRotation = Quaternion.Euler(180f, 45f, 0f);
+            LiftModel("Shaft", arrow.transform, Vector3.up * 0.55f, LiftBox(new Vector3(0.36f, 0.9f, 0.36f), 0.04f, 1f), w.Lantern)
+                .transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
+            AddFloating(arrow, 0.35f, 2.2f, new Vector3(0f, 90f, 0f));
+            CreateBlock(PrimitiveType.Cube, "KeelGlow", carLights, new Vector3(0f, -3.12f, 0f), new Vector3(1.6f, 0.06f, 1.6f), w.Glow, false)
+                .transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
 
             // Пылинки вокруг (в мировых координатах — проносятся мимо, пока едем)
             var specks = CreateParticles("SpeedSpecks", car, new Vector3(0f, 9f, 0f), m.ParticleSpeck, true);
             ConfigureAmbient(specks, new Vector3(26f, 8f, 26f), 0f, new Vector2(2.5f, 4f), new Vector2(0f, 0.2f),
                 new Vector2(0.05f, 0.22f), new Color(0.5f, 0.5f, 0.55f), new Color(0.25f, 0.25f, 0.3f), 0f, 600, 0.3f);
 
-            // --- Причалы-кольца: внизу (у моста из зала Стража) и наверху (у площадки Врат), как на этажах 2 и 3
-            var dockLights = new GameObject("DockLights").transform;
-            dockLights.SetParent(root, false);
-            lights.Add(dockLights.gameObject);
-            BuildLiftDock(root, dockLights, "Dock_Bottom", 0f, 30f, w, metal, trim);
-            BuildLiftDock(root, dockLights, "Dock_Top", LiftTopHeight, 40f, w, metal, trim);
-
-            // --- Неподвижный каркас шахты: четыре стойки по бокам (симметрично) и кольца (уходят в бездну и выше площадки)
+            // --- Неподвижный каркас шахты (уходит в бездну и выше площадки): каменные стойки, тёмные балки
             var shaft = new GameObject("Shaft").transform;
             shaft.SetParent(root, false);
             var shaftLights = new GameObject("GuideLights").transform;
@@ -145,44 +187,45 @@ namespace Adilet.EditorTools
             const float bottom = -60f, top = 110f;
             float postHeight = top - bottom;
             float postY = (top + bottom) * 0.5f;
-            foreach (float deg in new[] { 60f, 120f, 240f, 300f }) // по бокам от круга — ни посередине, ни перед камерой
+            float nearZ = ShaftPostZNear - LiftZ, farZ = ShaftPostZFar - LiftZ;
+            var post = LiftBox(new Vector3(0.7f, postHeight, 0.7f), 0.08f, 0.5f);
+            var postCap = LiftPyramid(1.1f, 0.7f, 1f);
+            foreach (float x in new[] { -ShaftPostX, ShaftPostX })
             {
-                Vector3 dir = Dir(deg * Mathf.Deg2Rad);
-                Vector3 p = dir * ShaftRadius;
-                CreateBlock(PrimitiveType.Cube, "Post", shaft, p + Vector3.up * postY, new Vector3(0.7f, postHeight, 0.7f), w.Pillar, false)
-                    .transform.localRotation = Quaternion.Euler(0f, deg, 0f);
-                CreateBlock(PrimitiveType.Cube, "PostCap", shaft, p + Vector3.up * (top + 0.6f), Vector3.one * 1.2f, w.Lantern, false)
-                    .transform.localRotation = Quaternion.Euler(45f, deg, 45f);
-                CreateBlock(PrimitiveType.Cube, "GuideGlow", shaftLights, dir * (ShaftRadius - 0.45f) + Vector3.up * postY,
-                    new Vector3(0.12f, postHeight, 0.12f), w.Glow, false);
+                foreach (float z in new[] { nearZ, farZ })
+                {
+                    LiftModel("Post", shaft, new Vector3(x, postY, z), post, lm.Stone);
+                    LiftModel("PostCap", shaft, new Vector3(x, top, z), postCap, lm.Dark);
+                    CreateBlock(PrimitiveType.Cube, "PostLantern", shaft, new Vector3(x, top + 1.2f, z), Vector3.one * 0.7f, w.Lantern, false)
+                        .transform.localRotation = Quaternion.Euler(45f, 0f, 45f);
+                    CreateBlock(PrimitiveType.Cube, "GuideGlow", shaftLights,
+                        new Vector3(x - Mathf.Sign(x) * 0.4f, postY, z - Mathf.Sign(z) * 0.4f), new Vector3(0.12f, postHeight, 0.12f), w.Glow, false);
+                }
             }
 
-            // Кольца каркаса (у причалов колец нет — там сами причалы)
-            const int ringSegments = 20;
-            float ringLength = 2f * Mathf.PI * ShaftRadius / ringSegments * 1.05f;
+            var beamAcross = LiftBox(new Vector3(ShaftPostX * 2f + 0.7f, 0.5f, 0.5f), 0.06f, 1f);
+            var beamAlong = LiftBox(new Vector3(0.5f, 0.5f, farZ - nearZ + 0.7f), 0.06f, 1f);
             for (float y = -48f; y <= top; y += 12f)
             {
-                if (Mathf.Abs(y) < 4f || Mathf.Abs(y - LiftTopHeight) < 4f)
-                    continue;
-                for (int i = 0; i < ringSegments; i++)
-                {
-                    float deg = (i + 0.5f) * 360f / ringSegments;
-                    var beam = CreateBlock(PrimitiveType.Cube, "Ring", shaft, Dir(deg * Mathf.Deg2Rad) * ShaftRadius + Vector3.up * y,
-                        new Vector3(ringLength, 0.5f, 0.5f), w.Pillar, false);
-                    beam.transform.localRotation = Quaternion.Euler(0f, deg, 0f);
-                }
+                LiftModel("Beam_N", shaft, new Vector3(0f, y, farZ), beamAcross, lm.Dark);
+                LiftModel("Beam_W", shaft, new Vector3(-ShaftPostX, y, 0f), beamAlong, lm.Dark);
+                LiftModel("Beam_E", shaft, new Vector3(ShaftPostX, y, 0f), beamAlong, lm.Dark);
+                if (y > 4f && Mathf.Abs(y - LiftTopHeight) > 4f) // проходы на старте и на прибытии свободны
+                    LiftModel("Beam_S", shaft, new Vector3(0f, y, nearZ), beamAcross, lm.Dark);
             }
 
             // --- Знак Стража на стене Башни у остановки (виден за спиной во время выбора карточек)
             BuildGuardianSigil(new Vector3(0f, LiftStopHeight + 5f, 56.2f), w);
 
             // --- Площадка наверху и Врата второго этажа
-            BuildTopLanding(w, trim, out refs.ArrivalCheckpoint, out refs.Portal, out var exitZone);
-            FitExitRailsToDock();
+            BuildTopLanding(w, lm, out refs.ArrivalCheckpoint, out refs.Portal, out var exitZone);
+            RestoreExitRails();
 
             // --- Компоненты
             var lift = root.gameObject.AddComponent<TowerLift>();
             SetObject(lift, "car", car);
+            SetObject(lift, "carGate", gate);
+            SetObject(lift, "readyArrow", arrow);
             SetObjectArray(lift, "sleepingLights", lights.ToArray());
             SetObject(lift, "speedParticles", specks);
             SetObjectArray(lift, "upgradePool", upgrades);
@@ -190,7 +233,6 @@ namespace Adilet.EditorTools
             SetFloat(lift, "stopHeight", LiftStopHeight);
             SetFloat(lift, "topHeight", LiftTopHeight);
             SetFloat(lift, "radius", 6f);
-            SetFloat(lift, "carRadius", LiftRadius - 0.3f);
             SetString(lift, "promptText", "Подняться на лифте");
             refs.Lift = lift;
 
@@ -203,85 +245,7 @@ namespace Adilet.EditorTools
         }
 
         /// <summary>
-        /// Причал-кольцо вокруг круга лифта (как на этажах Исатая): плиты, тёмный бортик, светящийся пунктир и кромка,
-        /// парапет с фонарями по внешнему краю — кроме стороны Башни (юг, ±openHalfAngle), откуда заходят.
-        /// Верх плит — на высоте top (локально от корня лифта).
-        /// </summary>
-        private static void BuildLiftDock(Transform root, Transform lights, string name, float top, float openHalfAngle,
-            WhiteMaterials w, Material metal, Material trim)
-        {
-            var dock = new GameObject(name).transform;
-            dock.SetParent(root, false);
-            dock.localPosition = Vector3.up * top;
-            const int segments = 24;
-            const float inner = LiftRadius + 0.08f;
-            for (int i = 0; i < segments; i++)
-            {
-                float deg = (i + 0.5f) * 360f / segments;
-                Vector3 dir = Dir(deg * Mathf.Deg2Rad);
-                var plate = CreateBlock(PrimitiveType.Cube, "Plate_" + i, dock, dir * ((inner + LiftDockOuter) * 0.5f) + Vector3.down * 0.75f,
-                    new Vector3(2f * Mathf.PI * LiftDockOuter / segments * 1.05f, 1.5f, LiftDockOuter - inner), w.Floor, true);
-                plate.transform.localRotation = Quaternion.Euler(0f, deg, 0f);
-                var fascia = CreateBlock(PrimitiveType.Cube, "Fascia_" + i, dock, dir * (LiftDockOuter + 0.15f) + Vector3.down * 0.95f,
-                    new Vector3(2f * Mathf.PI * (LiftDockOuter + 0.15f) / segments * 1.05f, 1.7f, 0.4f), metal, false);
-                fascia.transform.localRotation = Quaternion.Euler(0f, deg, 0f);
-                var under = CreateBlock(PrimitiveType.Cube, "Corbel_" + i, dock, dir * (LiftDockOuter - 1.2f) + Vector3.down * 2.2f,
-                    new Vector3(0.7f, 1.4f, 1.8f), w.Pillar, false);
-                under.transform.localRotation = Quaternion.Euler(0f, deg, 0f);
-
-                var glow = CreateBlock(PrimitiveType.Cube, "Glow_" + i, lights, root.InverseTransformPoint(dock.TransformPoint(dir * 6.3f + Vector3.up * 0.02f)),
-                    new Vector3(0.9f, 0.04f, 0.1f), w.Glow, false);
-                glow.transform.localRotation = Quaternion.Euler(0f, deg, 0f);
-                var edge = CreateBlock(PrimitiveType.Cube, "Edge_" + i, dock, dir * (inner + 0.12f) + Vector3.up * 0.015f,
-                    new Vector3(2f * Mathf.PI * inner / segments * 0.7f, 0.03f, 0.1f), trim, false);
-                edge.transform.localRotation = Quaternion.Euler(0f, deg, 0f);
-            }
-
-            // Невидимый бортик по внешнему краю (видимых перил нет), кроме прохода к Башне
-            const int barrierSegments = 28;
-            float barrierLength = 2f * Mathf.PI * LiftDockOuter / barrierSegments * 1.08f;
-            for (int i = 0; i < barrierSegments; i++)
-            {
-                float deg = (i + 0.5f) * 360f / barrierSegments;
-                if (Mathf.Abs(Mathf.DeltaAngle(deg, 180f)) < openHalfAngle)
-                    continue;
-                var barrier = new GameObject("Barrier_" + i);
-                barrier.transform.SetParent(dock, false);
-                barrier.transform.localPosition = Dir(deg * Mathf.Deg2Rad) * (LiftDockOuter + 0.15f) + Vector3.up * 1.5f;
-                barrier.transform.localRotation = Quaternion.Euler(0f, deg, 0f);
-                barrier.AddComponent<BoxCollider>().size = new Vector3(barrierLength, 3f, 0.3f);
-            }
-        }
-
-        /// <summary>Если префаба Исатая нет: простой круг в его стиле (тёмный диск, вставка, руны, светящийся обод). Вернёт огни.</summary>
-        private static GameObject BuildFallbackLiftDisc(Transform car, WhiteMaterials w, Material metal, Material trim)
-        {
-            var disc = CreateBlock(PrimitiveType.Cylinder, "Disc", car, new Vector3(0f, LiftCarTop - 0.15f, 0f),
-                new Vector3(LiftRadius * 2f, 0.15f, LiftRadius * 2f), metal, false);
-            var collider = disc.AddComponent<MeshCollider>();
-            collider.sharedMesh = disc.GetComponent<MeshFilter>().sharedMesh;
-            collider.convex = true;
-            CreateBlock(PrimitiveType.Cylinder, "Inlay", car, new Vector3(0f, LiftCarTop + 0.005f, 0f),
-                new Vector3(LiftRadius * 1.5f, 0.005f, LiftRadius * 1.5f), trim, false);
-            var glow = new GameObject("Lift_Glow");
-            glow.transform.SetParent(car, false);
-            for (int i = 0; i < 16; i++)
-            {
-                float a = (i + 0.5f) * Mathf.PI * 2f / 16f;
-                CreateBlock(PrimitiveType.Cube, "Rim_" + i, glow.transform, Dir(a) * (LiftRadius - 0.2f) + Vector3.up * (LiftCarTop + 0.02f),
-                    new Vector3(0.7f, 0.04f, 0.1f), w.Glow, false).transform.localRotation = Quaternion.Euler(0f, a * Mathf.Rad2Deg, 0f);
-            }
-            for (int i = 0; i < 8; i++)
-            {
-                float a = i * Mathf.PI * 2f / 8f;
-                CreateBlock(PrimitiveType.Cube, "Rune_" + i, glow.transform, Dir(a) * 1.8f + Vector3.up * (LiftCarTop + 0.02f),
-                    new Vector3(0.12f, 0.04f, 0.6f), w.Glow, false).transform.localRotation = Quaternion.Euler(0f, a * Mathf.Rad2Deg, 0f);
-            }
-            return glow;
-        }
-
-        /// <summary>
-        /// Tools → Adilet → Rebuild Floor 01 Lift (Open Scene) — пересобрать только лифт (платформа, каркас, причалы,
+        /// Tools → Adilet → Rebuild Floor 01 Lift (Open Scene) — пересобрать только лифт (платформа, каркас,
         /// Знак Стража, площадка и Врата наверху) в открытой сцене этажа 1, не трогая остальное. Ссылки (BossEncounter,
         /// призраки, карточки, герой) переносятся со старого лифта.
         /// </summary>
@@ -324,7 +288,7 @@ namespace Adilet.EditorTools
 
             UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(refs.Lift.gameObject.scene);
             Selection.activeGameObject = refs.Lift.gameObject;
-            Debug.Log("[Adilet] Лифт этажа 1 пересобран (круглая платформа, причалы). Сохрани сцену (Ctrl+S).");
+            Debug.Log("[Adilet] Лифт этажа 1 пересобран (квадратная платформа из моделей с текстурами). Сохрани сцену (Ctrl+S).");
         }
 
         private static void BuildGuardianSigil(Vector3 center, WhiteMaterials w)
@@ -352,7 +316,7 @@ namespace Adilet.EditorTools
             eye.transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
         }
 
-        private static void BuildTopLanding(WhiteMaterials w, Material trim, out Transform checkpoint, out Transform portal, out BoxCollider exitZone)
+        private static void BuildTopLanding(WhiteMaterials w, LiftMaterials lm, out Transform checkpoint, out Transform portal, out BoxCollider exitZone)
         {
             var root = new GameObject("TopLanding").transform;
             float y = LiftTopHeight;
@@ -360,23 +324,35 @@ namespace Adilet.EditorTools
             float midZ = (southZ + northZ) * 0.5f;
             float length = northZ - southZ;
 
-            CreateBlock(PrimitiveType.Cube, "Deck", root, new Vector3(0f, y - 0.75f, midZ), new Vector3(8.4f, 1.5f, length), w.Floor, true);
-            // Бортики — до кольца причала, внутрь круга не заходят
-            float railEnd = DockEdgeZ(4.05f) - 0.2f;
-            float railMid = (southZ + railEnd) * 0.5f, railLength = railEnd - southZ;
-            CreateBlock(PrimitiveType.Cube, "Rail_W", root, new Vector3(-4.05f, y + 0.5f, railMid), new Vector3(0.3f, 1f, railLength), trim, true);
-            CreateBlock(PrimitiveType.Cube, "Rail_E", root, new Vector3(4.05f, y + 0.5f, railMid), new Vector3(0.3f, 1f, railLength), trim, true);
+            LiftModel("Deck", root, new Vector3(0f, y - 0.75f, midZ), LiftBox(new Vector3(8.4f, 1.5f, length), 0.12f, 0.5f), lm.Stone,
+                new Vector3(8.4f, 1.5f, length));
+            LiftModel("DeckPlate", root, new Vector3(0f, y + 0.01f, midZ), LiftBox(new Vector3(7.4f, 0.04f, length - 0.6f), 0.015f, 0.5f), lm.Plate);
+            var landingRail = LiftBalustrade(length - 0.5f, 1f);
+            foreach (float x in new[] { -4.05f, 4.05f })
+            {
+                LiftModel(x < 0f ? "Rail_W" : "Rail_E", root, new Vector3(x, y, midZ), landingRail, lm.Rail,
+                    new Vector3(length, 1.1f, 0.3f), new Vector3(0f, 0.55f, 0f)).transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+                foreach (float z in new[] { southZ + 0.25f, northZ - 0.25f })
+                {
+                    LiftModel("Newel", root, new Vector3(x, y + 0.65f, z), LiftBox(new Vector3(0.46f, 1.3f, 0.46f), 0.05f, 1f), lm.Stone);
+                    LiftModel("NewelCap", root, new Vector3(x, y + 1.3f, z), LiftPyramid(0.56f, 0.3f, 1f), lm.Dark);
+                }
+            }
 
-            // Невидимые стенки: с площадки не упасть (дальше — невидимый бортик причала)
-            AddInvisibleWall(root, "Block_W", new Vector3(-4.35f, y + 1.5f, railMid), new Vector3(0.3f, 3f, railLength));
-            AddInvisibleWall(root, "Block_E", new Vector3(4.35f, y + 1.5f, railMid), new Vector3(0.3f, 3f, railLength));
+            // Невидимые стенки: с площадки не упасть
+            AddInvisibleWall(root, "Block_W", new Vector3(-4.35f, y + 1.5f, midZ), new Vector3(0.3f, 3f, length));
+            AddInvisibleWall(root, "Block_E", new Vector3(4.35f, y + 1.5f, midZ), new Vector3(0.3f, 3f, length));
             AddInvisibleWall(root, "Block_S", new Vector3(0f, y + 1.5f, southZ - 0.2f), new Vector3(8.4f, 3f, 0.3f));
 
             // Врата второго этажа: тёмные пилоны, белое сияние внутри
             const float portalZ = 54f;
-            CreateBlock(PrimitiveType.Cube, "Pylon_W", root, new Vector3(-2.6f, y + 4.5f, portalZ), new Vector3(1.2f, 9f, 1.2f), w.DoorLeaf, true);
-            CreateBlock(PrimitiveType.Cube, "Pylon_E", root, new Vector3(2.6f, y + 4.5f, portalZ), new Vector3(1.2f, 9f, 1.2f), w.DoorLeaf, true);
-            CreateBlock(PrimitiveType.Cube, "Lintel", root, new Vector3(0f, y + 9.6f, portalZ), new Vector3(6.6f, 1.2f, 1.4f), w.DoorLeaf, true);
+            var pylon = LiftBox(new Vector3(1.2f, 9f, 1.2f), 0.1f, 0.5f);
+            LiftModel("Pylon_W", root, new Vector3(-2.6f, y + 4.5f, portalZ), pylon, lm.DarkStone, new Vector3(1.2f, 9f, 1.2f));
+            LiftModel("Pylon_E", root, new Vector3(2.6f, y + 4.5f, portalZ), pylon, lm.DarkStone, new Vector3(1.2f, 9f, 1.2f));
+            LiftModel("Lintel", root, new Vector3(0f, y + 9.6f, portalZ), LiftBox(new Vector3(6.6f, 1.2f, 1.4f), 0.1f, 0.5f), lm.DarkStone,
+                new Vector3(6.6f, 1.2f, 1.4f));
+            foreach (float x in new[] { -2.6f, 2.6f })
+                LiftModel("PylonCap", root, new Vector3(x, y + 10.2f, portalZ), LiftPyramid(1.3f, 0.6f, 1f), lm.Dark);
             CreateBlock(PrimitiveType.Cube, "Trim_W", root, new Vector3(-1.95f, y + 4.5f, portalZ + 0.62f), new Vector3(0.12f, 9f, 0.08f), w.Glow, false);
             CreateBlock(PrimitiveType.Cube, "Trim_E", root, new Vector3(1.95f, y + 4.5f, portalZ + 0.62f), new Vector3(0.12f, 9f, 0.08f), w.Glow, false);
             CreateBlock(PrimitiveType.Cube, "Trim_T", root, new Vector3(0f, y + 8.95f, portalZ + 0.72f), new Vector3(4f, 0.12f, 0.08f), w.Glow, false);
@@ -393,11 +369,8 @@ namespace Adilet.EditorTools
             exitZone.isTrigger = true;
         }
 
-        /// <summary>Где на линии x внешний край причала-кольца (южная сторона), z.</summary>
-        private static float DockEdgeZ(float x) => LiftZ - Mathf.Sqrt(Mathf.Max(0f, LiftDockOuter * LiftDockOuter - x * x));
-
-        /// <summary>Бортики моста из зала Стража (ExitRail_W/E, Floor01Builder) — тоже до кольца причала, не внутрь круга.</summary>
-        private static void FitExitRailsToDock()
+        /// <summary>Бортики моста из зала Стража (ExitRail_W/E, Floor01Builder) — до края платформы, как были (z 54…62).</summary>
+        private static void RestoreExitRails()
         {
             foreach (var name in new[] { "ExitRail_W", "ExitRail_E" })
             {
@@ -405,15 +378,11 @@ namespace Adilet.EditorTools
                 if (rail == null)
                     continue;
                 var t = rail.transform;
-                float start = t.position.z - t.lossyScale.z * 0.5f;
-                float end = DockEdgeZ(Mathf.Abs(t.position.x) + t.lossyScale.x * 0.5f) - 0.15f;
-                if (end <= start + 0.5f)
-                    continue;
-                Undo.RecordObject(t, "Fit exit rail");
+                Undo.RecordObject(t, "Restore exit rail");
                 var scale = t.localScale;
-                scale.z = end - start;
+                scale.z = 8f;
                 t.localScale = scale;
-                t.position = new Vector3(t.position.x, t.position.y, (start + end) * 0.5f);
+                t.position = new Vector3(t.position.x, t.position.y, 58f);
             }
         }
 

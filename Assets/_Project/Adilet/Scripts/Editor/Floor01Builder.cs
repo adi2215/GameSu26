@@ -760,9 +760,8 @@ namespace Adilet.EditorTools
             // Выход наверх (откроется после победы): мост через проём в стене к лифту (z 53 → 62)
             refs.ExitGate = BuildGate(root, "Gate_Exit", BossHallCenter + new Vector3(0f, 3f, BossHallRadius + 0.2f), w);
             BuildSplitFloor(root, "ExitBridge", new Vector3(0f, 0f, 57.5f), new Vector2(6f, 9f), w.Floor, w.Glow, -0.02f);
-            // Бортики моста — до кольца причала лифта (FitExitRailsToDock подрежет точно)
-            CreateBlock(PrimitiveType.Cube, "ExitRail_W", root, new Vector3(-3.15f, 0f, 57f), new Vector3(0.3f, 2f, 6f), w.Pedestal, true);
-            CreateBlock(PrimitiveType.Cube, "ExitRail_E", root, new Vector3(3.15f, 0f, 57f), new Vector3(0.3f, 2f, 6f), w.Pedestal, true);
+            CreateBlock(PrimitiveType.Cube, "ExitRail_W", root, new Vector3(-3.15f, 0f, 58f), new Vector3(0.3f, 2f, 8f), w.Pedestal, true);
+            CreateBlock(PrimitiveType.Cube, "ExitRail_E", root, new Vector3(3.15f, 0f, 58f), new Vector3(0.3f, 2f, 8f), w.Pedestal, true);
 
             return refs;
         }

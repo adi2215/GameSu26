@@ -5,10 +5,11 @@ namespace Adilet
 {
     /// <summary>
     /// «Дар душ»: когда в копилке (SoulBank) набралось NextCost душ, по Tab открываются три карточки улучшений
-    /// (UpgradeCardsUI) — выбранная сразу применяется (RunUpgrades.Take), души тратятся.
+    /// (UpgradeCardsUI) — выбранная сразу применяется (RunUpgrades.Take), души тратятся. Перед карточками —
+    /// «Бросок судьбы» (SoulDiceRoll): лоток с костями, любая клавиша — бросок, выпавшее число, потом карточки.
     /// Нельзя в бою с боссом, в диалоге и в катсцене — тогда подсказка, почему.
     /// Когда душ впервые хватает на дар (и можно открыть: не в бою, не в диалоге и не в катсцене) — обучение:
-    /// большая подсказка посреди экрана «TAB — ДАР ДУШ» (как у Q), до нажатия или ~9 с; дальше — короткая подсказка.
+    /// плашка сверху по центру «TAB · ДАР ДУШ» (компактная подсказка клавиши), до нажатия или ~9 с; дальше — короткая подсказка.
     /// </summary>
     public class SoulGifts : MonoBehaviour
     {
@@ -70,7 +71,7 @@ namespace Adilet
                 _taught = true;
                 _announced = true;
                 _tutorialTimer = tutorialTime;
-                GameHud.ShowKeyPrompt("TAB", tutorialTitle, tutorialText);
+                GameHud.ShowKeyPrompt("TAB", tutorialTitle, tutorialText, compact: true);
             }
             if (_tutorialTimer > 0f)
             {
@@ -98,7 +99,7 @@ namespace Adilet
 
         private void TryOpen()
         {
-            if (UpgradeCardsUI.IsOpen)
+            if (UpgradeCardsUI.IsOpen || SoulDiceRoll.IsOpen)
                 return;
             if (!SoulBank.CanBuy)
             {
@@ -125,13 +126,14 @@ namespace Adilet
             ScreenFx.Pulse(radial: 0.15f, split: 8f, chromatic: 1f, duration: 0.5f, worldCenter: center);
             GlowFx.Ring(center, Vector3.zero, 0.3f, 4f, new Color(0.8f, 0.95f, 1f) * 3f, 0.5f);
 
+            // Сначала «Бросок судьбы» (кости, как в D&D), потом карточки
             var player = _player;
-            UpgradeCardsUI.Show(options, picked =>
+            SoulDiceRoll.Play(() => UpgradeCardsUI.Show(options, picked =>
             {
                 if (picked != null)
                     RunUpgrades.Take(picked, player);
                 player.InputEnabled = true;
-            }, header, subheader);
+            }, header, subheader));
         }
 
         private void StopTutorial()

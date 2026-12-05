@@ -42,6 +42,9 @@ namespace Adilet
         [SerializeField] private Vector3 descendFrom = new(0f, 305f, 95f);
         [SerializeField] private float liftRadius = 3f;
         [SerializeField] private float descendTime = 4.5f;
+        [Tooltip("Пока круг опускается, камера стоит рядом с героиней (столько метров от места посадки, столько над полом) и ведёт его взглядом с неба до земли.")]
+        [SerializeField] private float descendCameraDistance = 17f;
+        [SerializeField] private float descendCameraHeight = 4.5f;
         [SerializeField] private float rideTime = 14f;
         [Tooltip("Доля подъёма, к которой круг уже над причалом; дальше идёт строго вверх — въезжает в кольцо причала снизу.")]
         [SerializeField, Range(0.5f, 1f)] private float approachAt = 0.9f;
@@ -93,6 +96,7 @@ namespace Adilet
 
         private Stage _stage = Stage.Fight;
         private TestPlayer _player;
+        private Transform _arrow;
         private float _spillLength = 12f;
         private DoorRays _rays;
 
@@ -206,6 +210,7 @@ namespace Adilet
         private void Update()
         {
             DebugKeys();
+            UpdateArrow();
             if (_stage != Stage.LiftReady || liftCar == null)
                 return;
             if (_player == null)
@@ -275,34 +280,175 @@ namespace Adilet
         // Победа → лифт с неба
         // =====================================================================
 
-        private void OnBossDefeated() => StartCoroutine(LiftArrives());
+        private void OnBossDefeated()
+        {
+            // Тело Серафима невидимо, но его коллайдер стоял бы посреди арены — там, где сядет лифт (героиня «бежала на месте»)
+            if (boss != null)
+                foreach (var c in boss.GetComponentsInChildren<Collider>(true))
+                    c.enabled = false;
+            StartCoroutine(LiftArrives());
+        }
 
         private IEnumerator LiftArrives()
         {
             _stage = Stage.LiftComing;
             yield return new WaitForSeconds(3.5f);
-            GameHud.ShowHint("С неба опускается круг света — встань на него", 8f);
 
             if (upperTower != null)
                 upperTower.SetActive(true);
             liftCar.gameObject.SetActive(true);
             if (liftFloor != null)
                 liftFloor.enabled = false;
-            for (float t = 0f; t < descendTime; t += Time.deltaTime)
+
+            // Камера рядом с героиней смотрит в небо и ведёт круг взглядом до самой земли
+            if (_player == null)
+                _player = FindAnyObjectByType<TestPlayer>();
+            bool controlled = _player != null && _player.InputEnabled;
+            if (controlled)
             {
-                float u = Mathf.SmoothStep(0f, 1f, t / descendTime);
+                _player.InputEnabled = false;
+                _player.ScriptedMove = null;
+            }
+            Vector3 side = _player != null ? Flat(_player.transform.position - liftBottom) : Vector3.back;
+            float playerDistance = side.magnitude;
+            if (playerDistance < 3f)
+                side = Vector3.back; // героиня у самого центра — смотрим со стороны моста
+            // Камера — за спиной героини (она в кадре, круг опускается перед ней)
+            float cameraDistance = Mathf.Clamp(playerDistance + 6f, descendCameraDistance * 0.7f, descendCameraDistance * 1.5f);
+            Vector3 cameraSpot = liftBottom + side.normalized * cameraDistance + Vector3.up * descendCameraHeight;
+            int shot = 0;
+
+            float duration = Mathf.Max(descendTime, 6.5f); // медленно — чтобы успеть рассмотреть
+            for (float t = 0f; t < duration; t += Time.deltaTime)
+            {
+                float u = Mathf.SmoothStep(0f, 1f, t / duration);
                 liftCar.position = Vector3.Lerp(descendFrom, liftBottom, u);
+                shot = LookFrom(cameraSpot, liftCar, Vector3.up * 0.5f);
                 yield return null;
             }
             liftCar.position = liftBottom;
             if (liftFloor != null)
                 liftFloor.enabled = true;
+            shot = LookFrom(cameraSpot, liftCar, Vector3.up * 0.5f);
 
             GlowFx.Ring(liftBottom + Vector3.up * 0.1f, Vector3.up, 1f, 6.5f, new Color(2.6f, 1.9f, 0.6f), 0.7f, default, true);
             GlowFx.Star(liftBottom + Vector3.up * 1.5f, 3f, new Color(3f, 2.4f, 1f), 0.3f);
             ImpactVfx.Ring(liftBottom, 3.5f, 0.3f);
             TopDownCamera.Shake(0.4f);
+            yield return new WaitForSeconds(0.9f);
+
+            TopDownCamera.ClearShot(1.4f, shot);
+            if (controlled && _player != null)
+                _player.InputEnabled = true;
+            GameHud.ShowHint("Круг света опустился — встань на него", 6f);
             _stage = Stage.LiftReady;
+        }
+
+        /// <summary>
+        /// Камера стоит в точке from и смотрит на focus (+offset): TopDownCamera строит камеру от точки фокуса,
+        /// поэтому каждый кадр подбираем наклон, поворот и расстояние так, чтобы она оставалась в from.
+        /// </summary>
+        private static int LookFrom(Vector3 from, Transform focus, Vector3 offset)
+        {
+            Vector3 look = focus.position + offset + Vector3.up - from;
+            float distance = Mathf.Max(1f, look.magnitude);
+            Vector3 f = look / distance;
+            float pitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(f.y, -1f, 1f)) * Mathf.Rad2Deg, -80f, 80f);
+            float yaw = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
+            return TopDownCamera.PlayShot(pitch, distance, yaw, 0f, 55f, focus, offset, 14f);
+        }
+
+        // =====================================================================
+        // Стрелка «сюда» над лифтом
+        // =====================================================================
+
+        private void UpdateArrow()
+        {
+            bool show = _stage == Stage.LiftReady && liftCar != null && _player != null;
+            if (show)
+            {
+                Vector3 d = _player.transform.position - liftCar.position;
+                show = new Vector2(d.x, d.z).magnitude > liftRadius;
+            }
+            if (show && _arrow == null)
+                _arrow = BuildArrow();
+            if (_arrow == null)
+                return;
+            if (_arrow.gameObject.activeSelf != show)
+                _arrow.gameObject.SetActive(show);
+            if (!show)
+                return;
+            float time = Time.time;
+            _arrow.position = liftCar.position + Vector3.up * (3.6f + Mathf.Sin(time * 2.2f) * 0.35f);
+            _arrow.rotation = Quaternion.Euler(0f, time * 90f, 0f);
+        }
+
+        /// <summary>Светящаяся стрелка остриём вниз (как у лифта на этаже 1): пирамидка и стержень, материал — фонарей лифта.</summary>
+        private Transform BuildArrow()
+        {
+            Material material = null;
+            foreach (var r in liftCar.GetComponentsInChildren<Renderer>(true))
+                if (r.name.StartsWith("Lamp"))
+                {
+                    material = r.sharedMaterial;
+                    break;
+                }
+            if (material == null)
+                material = glowMaterial;
+
+            var root = new GameObject("LiftArrow").transform;
+            root.SetParent(transform, true);
+
+            var head = new GameObject("Head");
+            head.transform.SetParent(root, false);
+            head.AddComponent<MeshFilter>().sharedMesh = ArrowHeadMesh();
+            head.AddComponent<MeshRenderer>().sharedMaterial = material;
+
+            var shaft = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Destroy(shaft.GetComponent<Collider>());
+            shaft.name = "Shaft";
+            shaft.transform.SetParent(root, false);
+            shaft.transform.localPosition = Vector3.up * 0.55f;
+            shaft.transform.localScale = new Vector3(0.36f, 0.9f, 0.36f);
+            shaft.transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
+            shaft.GetComponent<Renderer>().sharedMaterial = material;
+            return root;
+        }
+
+        /// <summary>Четырёхгранная пирамидка остриём вниз: основание — ромб на y 0, остриё на y −0,9.</summary>
+        private static Mesh ArrowHeadMesh()
+        {
+            const float h = 0.78f, depth = 0.9f;
+            Vector3 tip = new(0f, -depth, 0f);
+            Vector3[] corners = { new(0f, 0f, h), new(h, 0f, 0f), new(0f, 0f, -h), new(-h, 0f, 0f) };
+            var vertices = new System.Collections.Generic.List<Vector3>();
+            var triangles = new System.Collections.Generic.List<int>();
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 a = corners[i], b = corners[(i + 1) % 4];
+                Vector3 outward = (a + b) * 0.5f;
+                // Лицевая сторона — наружу: Cross(b − a, c − a) смотрит туда же, куда нормаль
+                bool flip = Vector3.Dot(Vector3.Cross(tip - a, b - a), outward) < 0f;
+                int start = vertices.Count;
+                vertices.Add(a);
+                vertices.Add(flip ? b : tip);
+                vertices.Add(flip ? tip : b);
+                triangles.Add(start); triangles.Add(start + 1); triangles.Add(start + 2);
+            }
+            // Верх (основание) — смотрит вверх
+            int top = vertices.Count;
+            vertices.AddRange(corners);
+            bool flipTop = Vector3.Dot(Vector3.Cross(corners[1] - corners[0], corners[2] - corners[0]), Vector3.up) < 0f;
+            if (flipTop)
+                triangles.AddRange(new[] { top, top + 2, top + 1, top, top + 3, top + 2 });
+            else
+                triangles.AddRange(new[] { top, top + 1, top + 2, top, top + 2, top + 3 });
+            var mesh = new Mesh { name = "LiftArrowHead" };
+            mesh.SetVertices(vertices);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         /// <summary>
