@@ -43,6 +43,8 @@ namespace Adilet
         [SerializeField] private float liftRadius = 3f;
         [SerializeField] private float descendTime = 4.5f;
         [SerializeField] private float rideTime = 14f;
+        [Tooltip("Доля подъёма, к которой круг уже над причалом; дальше идёт строго вверх — въезжает в кольцо причала снизу.")]
+        [SerializeField, Range(0.5f, 1f)] private float approachAt = 0.9f;
         [Tooltip("Камера во время подъёма: с какого поворота начинает и сколько градусов облетает (360 — полный круг, " +
                  "в конце снова смотрит на Башню и дверь).")]
         [SerializeField] private float rideCameraYaw = 180f;
@@ -303,6 +305,18 @@ namespace Adilet
             _stage = Stage.LiftReady;
         }
 
+        /// <summary>
+        /// Путь подъёма: вверх равномерно, к Башне — плавно, и к доле approachAt круг уже над причалом;
+        /// последние метры — строго вверх, в кольцо причала снизу.
+        /// </summary>
+        private Vector3 RidePath(float t)
+        {
+            float across = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / Mathf.Max(0.01f, approachAt)));
+            Vector3 flat = Vector3.Lerp(liftBottom, liftTop, across);
+            flat.y = Mathf.Lerp(liftBottom.y, liftTop.y, t);
+            return flat;
+        }
+
         private IEnumerator Ride()
         {
             _stage = Stage.Riding;
@@ -325,7 +339,7 @@ namespace Adilet
             for (float t = 0f; t < rideTime; t += Time.deltaTime)
             {
                 float u = Mathf.Clamp01(t / rideTime);
-                liftCar.position = Vector3.Lerp(liftBottom, liftTop, u * u * (3f - 2f * u));
+                liftCar.position = RidePath(u * u * (3f - 2f * u));
                 _player.SyncRide();
                 // Кольца света остаются позади — видно, как быстро поднимаемся
                 if (t >= nextRing)

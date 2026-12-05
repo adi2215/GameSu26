@@ -131,6 +131,9 @@ namespace Adilet
                 _instance._keyPromptOn = false;
         }
 
+        /// <summary>Сейчас на экране большая подсказка клавиши (не показывать вторую поверх).</summary>
+        public static bool KeyPromptOn => _instance != null && (_instance._keyPromptOn || _instance._keyPromptAlpha > 0.05f);
+
         /// <summary>Сейчас киношные полосы (катсцена или диалог) — игровой HUD прячется.</summary>
         public static bool LetterboxOn => _instance != null && _instance._letterbox > 0.02f;
 
@@ -375,12 +378,14 @@ namespace Adilet
             // Клавиша: пульсирует, от неё расходятся рамки
             float pulse = 1f + 0.07f * Mathf.Sin(t * 9f);
             float cap = 140f * scale * pulse;
-            var capRect = new Rect(Screen.width * 0.5f - cap * 0.5f, centerY - cap * 0.5f + 8f * scale, cap, cap);
+            // Длинная клавиша (TAB, SPACE) — шире, квадратная — как была
+            float capWidth = _keyPrompt.Length > 1 ? cap * (0.55f + 0.5f * _keyPrompt.Length) : cap;
+            var capRect = new Rect(Screen.width * 0.5f - capWidth * 0.5f, centerY - cap * 0.5f + 8f * scale, capWidth, cap);
             for (int i = 0; i < 3; i++)
             {
                 float k = Mathf.Repeat(t * 0.9f + i / 3f, 1f);
-                float grow = cap * (1f + k * 1.4f);
-                var ring = new Rect(capRect.center.x - grow * 0.5f, capRect.center.y - grow * 0.5f, grow, grow);
+                float growX = capWidth + cap * k * 1.4f, growY = cap * (1f + k * 1.4f);
+                var ring = new Rect(capRect.center.x - growX * 0.5f, capRect.center.y - growY * 0.5f, growX, growY);
                 DrawFrame(ring, Mathf.Max(1f, 3f * scale), new Color(accentColor.r, accentColor.g, accentColor.b, (1f - k) * 0.7f * alpha));
             }
             DrawRect(new Rect(capRect.x, capRect.y + 7f * scale, capRect.width, capRect.height), new Color(0f, 0f, 0f, 0.6f * alpha));

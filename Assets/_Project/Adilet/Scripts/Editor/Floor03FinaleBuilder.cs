@@ -32,6 +32,31 @@ namespace Adilet.EditorTools
         private const float F3KeepBottom = 205f, F3KeepTop = 345f;
         private const float F3BalconyY = 262f;
         private static readonly Vector3 F3LiftTop = new(0f, F3BalconyY, 55.5f);
+        private const float F3LiftRadius = 3.3f;                         // круг лифта — как у Исатая на этажах 2 и 3
+        private const float F3LiftApproach = 0.9f;                       // к этой доле подъёма круг над причалом, дальше — вертикально (Floor03Finale.approachAt)
+        private const float F3DockInner = F3LiftRadius + 0.08f, F3DockOuter = 6.6f;
+
+        /// <summary>Путь круга-лифта от арены к причалу, в конце — вертикально вверх (как Floor03Finale.RidePath).</summary>
+        private static Vector3 LiftPath(float t)
+        {
+            float across = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / F3LiftApproach));
+            Vector3 flat = Vector3.Lerp(F3Arena, F3LiftTop, across);
+            flat.y = Mathf.Lerp(F3Arena.y, F3LiftTop.y, t);
+            return flat;
+        }
+
+        private static float DistanceToLiftPath(Vector3 p)
+        {
+            float best = float.MaxValue;
+            Vector3 previous = LiftPath(0f);
+            for (int i = 1; i <= 24; i++)
+            {
+                Vector3 next = LiftPath(i / 24f);
+                best = Mathf.Min(best, DistanceToSegment(p, previous, next));
+                previous = next;
+            }
+            return best;
+        }
 
         [MenuItem("Tools/Adilet/Build Floor 03 Finale (Angel + Ending)", false, 3)]
         private static void BuildFloor03Finale()
@@ -223,6 +248,7 @@ namespace Adilet.EditorTools
             root.SetParent(parent, false);
             root.position = F3Arena;
             BuildRoundArena(root, F3ArenaRadius, w, rng, kit, 12f);
+            BuildArenaLiftPad(root, w, gold);
 
             // Барьер света на входе: закрывается, когда начался бой
             float edge = F3Arena.z - F3ArenaRadius;
@@ -275,17 +301,24 @@ namespace Adilet.EditorTools
         // Круг-лифт
         // =====================================================================
 
-        /// <summary>Круг-лифт: опора — верх диска; тёмный диск, золотой обод, руны, четыре огонька.</summary>
+        /// <summary>
+        /// Круг-лифт как на этажах Исатая (тёмный диск, светлая вставка, кольцо рун, светящийся обод) — и проработанный:
+        /// золотой обод, четыре фонаря-ромба на стойках, низ из двух ступеней со светящимся кольцом (виден в облёте камеры).
+        /// Опора — верх диска.
+        /// </summary>
         private static Transform BuildFinaleLift(Transform parent, WhiteMaterials w, Material gold, out Collider floorCollider)
         {
             var car = new GameObject("SkyLift").transform;
             car.SetParent(parent, false);
             car.position = F3LiftTop;
-            const float radius = 3.3f;
+            const float radius = F3LiftRadius;
 
-            CreateBlock(PrimitiveType.Cylinder, "Disc", car, new Vector3(0f, -0.13f, 0f), new Vector3(radius * 2f, 0.12f, radius * 2f), w.FloorDark, false);
-            CreateBlock(PrimitiveType.Cylinder, "Inlay", car, new Vector3(0f, 0.005f, 0f), new Vector3(radius * 1.4f, 0.005f, radius * 1.4f), w.Floor, false);
-            CreateBlock(PrimitiveType.Cylinder, "Under", car, new Vector3(0f, -0.6f, 0f), new Vector3(radius * 1.2f, 0.35f, radius * 1.2f), w.Pillar, false);
+            // Верх
+            CreateBlock(PrimitiveType.Cylinder, "Disc", car, new Vector3(0f, -0.13f, 0f), new Vector3(radius * 2f, 0.15f, radius * 2f), w.FloorDark, false);
+            CreateBlock(PrimitiveType.Cylinder, "Inlay", car, new Vector3(0f, 0.025f, 0f), new Vector3(radius * 1.5f, 0.005f, radius * 1.5f), w.Floor, false);
+            CreateBlock(PrimitiveType.Cylinder, "Center", car, new Vector3(0f, 0.032f, 0f), new Vector3(1.3f, 0.006f, 1.3f), w.FloorDark, false);
+            CreateBlock(PrimitiveType.Cube, "CenterGem", car, new Vector3(0f, 0.045f, 0f), new Vector3(0.5f, 0.04f, 0.5f), gold, false)
+                .transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
             for (int i = 0; i < 16; i++)
             {
                 float a = (i + 0.5f) * Mathf.PI * 2f / 16f;
@@ -296,22 +329,148 @@ namespace Adilet.EditorTools
             for (int i = 0; i < 8; i++)
             {
                 float a = i * Mathf.PI * 2f / 8f;
-                var rune = CreateBlock(PrimitiveType.Cube, "Rune_" + i, car, Dir(a) * 1.6f + Vector3.up * 0.03f, new Vector3(0.1f, 0.05f, 0.7f), w.Glow, false);
+                var rune = CreateBlock(PrimitiveType.Cube, "Rune_" + i, car, Dir(a) * 1.8f + Vector3.up * 0.03f, new Vector3(0.1f, 0.05f, 0.6f), w.Glow, false);
                 rune.transform.localRotation = Quaternion.Euler(0f, a * Mathf.Rad2Deg, 0f);
+                var tick = CreateBlock(PrimitiveType.Cube, "Tick_" + i, car, Dir(a + Mathf.PI / 8f) * 2.5f + Vector3.up * 0.03f, new Vector3(0.3f, 0.04f, 0.08f), w.Glow, false);
+                tick.transform.localRotation = Quaternion.Euler(0f, (a + Mathf.PI / 8f) * Mathf.Rad2Deg, 0f);
             }
             for (int i = 0; i < 4; i++)
             {
                 float a = (i + 0.5f) * Mathf.PI * 0.5f;
-                var lamp = CreateBlock(PrimitiveType.Cube, "Lamp_" + i, car, Dir(a) * (radius - 0.6f) + Vector3.up * 0.45f, Vector3.one * 0.3f, w.Lantern, false);
-                lamp.transform.localRotation = Quaternion.Euler(45f, 0f, 45f);
+                Vector3 p = Dir(a) * (radius - 0.45f);
+                CreateBlock(PrimitiveType.Cube, "LampPost_" + i, car, p + Vector3.up * 0.3f, new Vector3(0.16f, 0.6f, 0.16f), w.Pillar, false);
+                CreateBlock(PrimitiveType.Cube, "Lamp_" + i, car, p + Vector3.up * 0.75f, Vector3.one * 0.3f, w.Lantern, false)
+                    .transform.localRotation = Quaternion.Euler(45f, 0f, 45f);
             }
 
-            // Пол лифта — стоять на нём у балкона (включается, когда круг опустился)
+            // Низ: две ступени и светящееся кольцо (неглубоко — на арене прячется в полу)
+            CreateBlock(PrimitiveType.Cylinder, "Under_1", car, new Vector3(0f, -0.38f, 0f), new Vector3(radius * 1.75f, 0.14f, radius * 1.75f), w.Pillar, false);
+            CreateBlock(PrimitiveType.Cylinder, "Under_2", car, new Vector3(0f, -0.72f, 0f), new Vector3(radius * 1.15f, 0.2f, radius * 1.15f), w.FloorDark, false);
+            for (int i = 0; i < 20; i++)
+            {
+                float a = (i + 0.5f) * Mathf.PI * 2f / 20f;
+                var glow = CreateBlock(PrimitiveType.Cube, "UnderGlow_" + i, car, Dir(a) * (radius * 0.875f + 0.06f) + Vector3.down * 0.4f,
+                    new Vector3(0.6f, 0.05f, 0.08f), w.Glow, false);
+                glow.transform.localRotation = Quaternion.Euler(0f, a * Mathf.Rad2Deg, 0f);
+            }
+
+            // Пол лифта — квадрат, вписанный в круг (углы не торчат за край)
             var collider = car.gameObject.AddComponent<BoxCollider>();
             collider.center = new Vector3(0f, -0.15f, 0f);
-            collider.size = new Vector3(radius * 2f, 0.3f, radius * 2f);
+            collider.size = new Vector3(radius * 1.4f, 0.3f, radius * 1.4f);
             floorCollider = collider;
             return car;
+        }
+
+        /// <summary>Площадка лифта на арене: кольцо тёмных плит и светящийся пунктир вокруг места, куда опустится круг.</summary>
+        private static void BuildArenaLiftPad(Transform parent, WhiteMaterials w, Material gold)
+        {
+            var pad = new GameObject("LiftPad").transform;
+            pad.SetParent(parent, false);
+            pad.position = F3Arena;
+            const int segments = 24;
+            for (int i = 0; i < segments; i++)
+            {
+                float a = (i + 0.5f) * Mathf.PI * 2f / segments;
+                const float inner = F3DockInner, outer = 5.2f;
+                var plate = CreateBlock(PrimitiveType.Cube, "Plate_" + i, pad, Dir(a) * ((inner + outer) * 0.5f) + Vector3.up * 0.012f,
+                    new Vector3(2f * Mathf.PI * outer / segments * 1.02f, 0.024f, outer - inner), w.FloorDark, false);
+                plate.transform.localRotation = Quaternion.Euler(0f, a * Mathf.Rad2Deg, 0f);
+                var glow = CreateBlock(PrimitiveType.Cube, "Glow_" + i, pad, Dir(a) * 4.9f + Vector3.up * 0.03f, new Vector3(0.85f, 0.03f, 0.1f), w.Glow, false);
+                glow.transform.localRotation = Quaternion.Euler(0f, a * Mathf.Rad2Deg, 0f);
+            }
+            for (int i = 0; i < 4; i++)
+            {
+                float a = i * Mathf.PI * 0.5f;
+                CreateBlock(PrimitiveType.Cube, "Mark_" + i, pad, Dir(a) * 5.7f + Vector3.up * 0.02f, new Vector3(0.45f, 0.03f, 0.45f), gold, false)
+                    .transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
+            }
+        }
+
+        /// <summary>
+        /// Причал лифта у балкона, как на этажах Исатая: кольцо плит вокруг круга (круг въезжает в него снизу),
+        /// светящийся пунктир, тёмный бортик, парапет с фонарями по внешнему краю (кроме стороны балкона),
+        /// кронштейны и две косые опоры к стене Башни.
+        /// </summary>
+        private static void BuildBalconyDock(Transform root, WhiteMaterials w, Material gold, float outerFace)
+        {
+            var dock = new GameObject("LiftDock").transform;
+            dock.SetParent(root, false);
+            dock.position = F3LiftTop;
+
+            const int segments = 20;
+            for (int i = 0; i < segments; i++)
+            {
+                float a = (i + 0.5f) * Mathf.PI * 2f / segments;
+                var seg = CreateBlock(PrimitiveType.Cube, "Dock_" + i, dock, Dir(a) * ((F3DockInner + F3DockOuter) * 0.5f) + Vector3.down * 0.75f,
+                    new Vector3(2f * Mathf.PI * F3DockOuter / segments * 1.05f, 1.5f, F3DockOuter - F3DockInner), w.Floor, true);
+                seg.transform.localRotation = Quaternion.Euler(0f, a * Mathf.Rad2Deg, 0f);
+                var fascia = CreateBlock(PrimitiveType.Cube, "Fascia_" + i, dock, Dir(a) * (F3DockOuter + 0.15f) + Vector3.down * 0.95f,
+                    new Vector3(2f * Mathf.PI * (F3DockOuter + 0.15f) / segments * 1.05f, 1.7f, 0.4f), w.FloorDark, false);
+                fascia.transform.localRotation = Quaternion.Euler(0f, a * Mathf.Rad2Deg, 0f);
+            }
+            for (int i = 0; i < 24; i++)
+            {
+                float a = (i + 0.5f) * Mathf.PI * 2f / 24f;
+                var glow = CreateBlock(PrimitiveType.Cube, "DockGlow_" + i, dock, Dir(a) * 6.3f + Vector3.up * 0.02f, new Vector3(0.9f, 0.04f, 0.1f), w.Glow, false);
+                glow.transform.localRotation = Quaternion.Euler(0f, a * Mathf.Rad2Deg, 0f);
+            }
+            for (int i = 0; i < 12; i++)
+            {
+                float a = (i + 0.5f) * Mathf.PI * 2f / 12f;
+                var inner = CreateBlock(PrimitiveType.Cube, "InnerEdge_" + i, dock, Dir(a) * (F3DockInner + 0.12f) + Vector3.up * 0.02f,
+                    new Vector3(1.5f, 0.04f, 0.08f), gold, false);
+                inner.transform.localRotation = Quaternion.Euler(0f, a * Mathf.Rad2Deg, 0f);
+            }
+
+            // Парапет по внешнему краю — со всех сторон, кроме балкона (юг, ±55°)
+            const int railSegments = 16;
+            for (int i = 0; i < railSegments; i++)
+            {
+                float deg = Mathf.Lerp(-125f, 125f, (i + 0.5f) / railSegments);
+                float a = deg * Mathf.Deg2Rad;
+                float length = 2f * Mathf.PI * 6.45f * (250f / 360f) / railSegments * 1.06f;
+                var rail = CreateBlock(PrimitiveType.Cube, "Parapet_" + i, dock, Dir(a) * 6.45f + Vector3.up * 0.55f,
+                    new Vector3(length, 1.1f, 0.35f), w.Pillar, true);
+                rail.transform.localRotation = Quaternion.Euler(0f, deg, 0f);
+                var cap = CreateBlock(PrimitiveType.Cube, "ParapetGlow_" + i, dock, Dir(a) * 6.45f + Vector3.up * 1.12f,
+                    new Vector3(length, 0.05f, 0.12f), w.Glow, false);
+                cap.transform.localRotation = Quaternion.Euler(0f, deg, 0f);
+            }
+            foreach (float deg in new[] { -125f, -62f, 62f, 125f }) // на севере столба нет — там камера за спиной Велы
+            {
+                Vector3 p = Dir(deg * Mathf.Deg2Rad) * 6.45f;
+                CreateBlock(PrimitiveType.Cube, "Post", dock, p + Vector3.up * 1.4f, new Vector3(0.7f, 2.8f, 0.7f), w.Pillar, true)
+                    .transform.localRotation = Quaternion.Euler(0f, deg, 0f);
+                CreateBlock(PrimitiveType.Cube, "Lamp", dock, p + Vector3.up * 3.15f, Vector3.one * 0.45f, w.Lantern, false)
+                    .transform.localRotation = Quaternion.Euler(45f, deg, 45f);
+            }
+
+            // Снизу: кронштейны под кольцом и две косые опоры к стене Башни
+            for (int i = 0; i < 10; i++)
+            {
+                float a = (i + 0.5f) * Mathf.PI * 2f / 10f;
+                var corbel = CreateBlock(PrimitiveType.Cube, "Corbel_" + i, dock, Dir(a) * 5.4f + Vector3.down * 2.1f,
+                    new Vector3(0.8f, 1.4f, 1.6f), w.Pillar, false);
+                corbel.transform.localRotation = Quaternion.Euler(0f, a * Mathf.Rad2Deg, 0f);
+            }
+            foreach (float x in new[] { -4.6f, 4.6f })
+            {
+                Vector3 top = F3LiftTop + new Vector3(x, -1.6f, 0f);
+                Vector3 bottom = new(x * 0.8f, F3LiftTop.y - 16f, outerFace + 0.5f);
+                var strut = CreateBlock(PrimitiveType.Cube, "Strut", root, (top + bottom) * 0.5f, new Vector3(0.9f, 0.9f, (top - bottom).magnitude), w.Pillar, false);
+                strut.transform.rotation = Quaternion.LookRotation(top - bottom);
+            }
+
+            // Короткие парапеты по северному краю балкона — от причала до угловых столбов
+            float balconyEnd = F3LiftTop.z - 3.4f;
+            foreach (float sign in new[] { -1f, 1f })
+            {
+                CreateBlock(PrimitiveType.Cube, "BalconyNorth", root, new Vector3(sign * 7.1f, F3BalconyY + 0.55f, balconyEnd - 0.2f),
+                    new Vector3(3.6f, 1.1f, 0.35f), w.Pillar, true);
+                CreateBlock(PrimitiveType.Cube, "BalconyNorthGlow", root, new Vector3(sign * 7.1f, F3BalconyY + 1.12f, balconyEnd - 0.2f),
+                    new Vector3(3.6f, 0.05f, 0.12f), w.Glow, false);
+            }
         }
 
         // =====================================================================
@@ -396,7 +555,7 @@ namespace Adilet.EditorTools
             float balconyStart = outerFace, balconyEnd = F3LiftTop.z - 3.4f;
             float balconyDepth = balconyEnd - balconyStart, balconyZ = (balconyStart + balconyEnd) * 0.5f;
             CreateBlock(PrimitiveType.Cube, "Balcony", root, new Vector3(0f, F3BalconyY - 0.4f, balconyZ), new Vector3(18f, 0.8f, balconyDepth), w.Floor, true);
-            CreateBlock(PrimitiveType.Cube, "BalconyEdge", root, new Vector3(0f, F3BalconyY - 0.9f, balconyZ), new Vector3(19f, 0.6f, balconyDepth + 1f), w.FloorDark, false);
+            CreateBlock(PrimitiveType.Cube, "BalconyEdge", root, new Vector3(0f, F3BalconyY - 0.9f, balconyZ - 0.25f), new Vector3(19f, 0.6f, balconyDepth + 0.5f), w.FloorDark, false);
             foreach (float x in new[] { -8.7f, 8.7f })
             {
                 CreateBlock(PrimitiveType.Cube, "Parapet", root, new Vector3(x, F3BalconyY + 0.6f, balconyZ), new Vector3(0.6f, 1.2f, balconyDepth), w.Pillar, true);
@@ -415,14 +574,12 @@ namespace Adilet.EditorTools
             // Белая дорожка от лифта к двери (и дальше по коридору — в свет)
             var whitePath = PS1("M_F3_WhitePath", new Color(0.97f, 0.97f, 1f), w.Floor.GetTexture("_BaseMap") as Texture2D, 0.25f, 0f,
                 new Color(0.42f, 0.42f, 0.46f), snap: 0f);
-            CreateBlock(PrimitiveType.Cube, "WhitePath", root, new Vector3(0f, F3BalconyY + 0.005f, (outerFace + balconyEnd + 1.2f) * 0.5f),
-                new Vector3(6f, 0.02f, balconyEnd + 1.2f - outerFace), whitePath, false);
+            CreateBlock(PrimitiveType.Cube, "WhitePath", root, new Vector3(0f, F3BalconyY + 0.005f, (outerFace + balconyEnd - 0.1f) * 0.5f),
+                new Vector3(6f, 0.02f, balconyEnd - 0.1f - outerFace), whitePath, false);
             foreach (float x in new[] { -3.05f, 3.05f })
-                CreateBlock(PrimitiveType.Cube, "WhitePathEdge", root, new Vector3(x, F3BalconyY + 0.02f, (outerFace + balconyEnd + 1.2f) * 0.5f),
-                    new Vector3(0.1f, 0.04f, balconyEnd + 1.2f - outerFace), w.Glow, false);
-            CreateBlock(PrimitiveType.Cube, "Dock", root, new Vector3(0f, F3BalconyY - 0.2f, balconyEnd + 0.5f), new Vector3(6.6f, 0.4f, 1.4f), w.Floor, true);
-            Rail(root, new Vector3(-3.6f, F3BalconyY, balconyEnd + 0.2f), new Vector3(-3.6f, F3BalconyY, balconyEnd + 1.2f));
-            Rail(root, new Vector3(3.6f, F3BalconyY, balconyEnd + 0.2f), new Vector3(3.6f, F3BalconyY, balconyEnd + 1.2f));
+                CreateBlock(PrimitiveType.Cube, "WhitePathEdge", root, new Vector3(x, F3BalconyY + 0.02f, (outerFace + balconyEnd - 0.1f) * 0.5f),
+                    new Vector3(0.1f, 0.04f, balconyEnd - 0.1f - outerFace), w.Glow, false);
+            BuildBalconyDock(root, w, gold, outerFace);
 
             // За дверью — коридор внутрь Башни: пол, стены, потолок; в конце — свет
             const float corridorHalf = 7.8f, corridorEnd = 22f;
@@ -610,7 +767,6 @@ namespace Adilet.EditorTools
             var root = new GameObject("Floor03Sky").transform;
             root.SetParent(parent, false);
             string[] kinds = { "ColumnBroken", "Column", "ArchPiece_A", "Capital", "Obelisk", "ArchPiece_B", "Ziggurat" };
-            Vector3 liftBottom = F3Arena, liftTop = F3LiftTop;
             Vector2 arenaXZ = new(F3Arena.x, F3Arena.z);
 
             const int chunkCount = 110, ruinCount = 22, lightCount = 18;
@@ -629,7 +785,7 @@ namespace Adilet.EditorTools
                     continue; // рядом с ярусом — там игровая камера
                 if ((new Vector2(p.x, p.z) - arenaXZ).magnitude < F3ArenaRadius + 30f + size && y > 120f)
                     continue; // арена и камера над ней (под ареной — можно)
-                if (DistanceToSegment(p, liftBottom, liftTop) < 46f + size)
+                if (DistanceToLiftPath(p) < 46f + size)
                     continue; // лифт: камера облетает на 30 м
                 if (DistanceToPullPath(p, 0.4f) < 55f + size)
                     continue; // отлёт камеры в финале
