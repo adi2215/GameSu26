@@ -541,7 +541,8 @@ namespace Isatay
                 {
                     Vector3 outward = Flat(_player.transform.position - _center);
                     Vector3 tangent = Vector3.Cross(Vector3.up, outward.normalized);
-                    HurtPlayer(shieldContactDamage, (outward.normalized * 1.2f + tangent * 0.5f).normalized);
+                    if (HurtPlayer(shieldContactDamage, (outward.normalized * 1.2f + tangent * 0.5f).normalized))
+                        GameAudio.Play(Sfx.ShieldBlock, s.Block.transform.position, 1f, 0.85f);
                 }
             }
         }
@@ -561,6 +562,7 @@ namespace Isatay
             shield.Timer = Rage ? rageShieldRegrow : shieldRegrow;
             shield.Block = null;
             TopDownCamera.Shake(0.5f);
+            GameAudio.Play(Sfx.BarrierDown, _center + Vector3.up * 2f, 0.7f, 0.8f);
             ScreenFx.Pulse(radial: 0.05f, split: 4f, duration: 0.3f, worldCenter: _center + Vector3.up * 2f);
             if (AliveShields() == 0)
             {
@@ -763,6 +765,7 @@ namespace Isatay
                 yield return null;
             }
             boulder.Shatter(Vector3.zero, 1.6f);
+            GameAudio.Play(Sfx.RamImpact, center, 1f, 0.85f);
             Vector3 toPlayer = Flat(_player.transform.position - center);
             if (toPlayer.magnitude < ring - 0.1f)
                 HurtPlayer(slamDamage, toPlayer.sqrMagnitude > 0.01f ? toPlayer : outward, 6f, 2f);
@@ -830,6 +833,7 @@ namespace Isatay
                 // Бросок
                 GlowFx.Star(t.position + Vector3.up * 1.4f, 2f, Amber, 0.15f);
                 TopDownCamera.Shake(0.2f);
+                GameAudio.Play(Sfx.Dash, t.position, 1f, 0.6f);
                 float speed = rage ? 30f : 26f;
                 float travelled = 0f, dust = 0f;
                 Vector3 origin = back;
@@ -863,6 +867,7 @@ namespace Isatay
                 ImpactVfx.Dust(Floor(t.position), 1.5f, 5);
                 block.Shake(0.15f);
                 TopDownCamera.Shake(0.25f);
+                GameAudio.Play(Sfx.RamImpact, t.position, 0.8f);
                 yield return new WaitForSeconds(0.3f);
                 s.State = ShieldState.Returning;
                 yield return new WaitForSeconds(rage ? 0.15f : 0.3f);
@@ -913,6 +918,7 @@ namespace Isatay
                 yield return null;
             }
             Cast(1.4f);
+            GameAudio.Play(Sfx.Quake, _center);
             GlowFx.Star(Core, 4f, Amber, 0.3f, true);
             ScreenFx.Pulse(radial: 0.08f, split: 6f, chromatic: 0.5f, duration: 0.4f, worldCenter: Core);
 

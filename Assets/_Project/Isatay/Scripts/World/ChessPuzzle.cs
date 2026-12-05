@@ -420,6 +420,7 @@ namespace Isatay
                 if (p.IsWhite)
                     ImpactVfx.Hit(p.transform.position + Vector3.up * 1.5f, Vector3.up, Color.white, 20);
             GameHud.ClearHint();
+            GameAudio.Play(Sfx.Victory, 0.8f);
             GameHud.ShowTitle(solvedTitle, solvedSubtitle, 2.5f);
             StartCoroutine(KillKing(attacker));
         }

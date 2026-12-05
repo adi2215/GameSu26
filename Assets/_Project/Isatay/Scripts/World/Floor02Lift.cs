@@ -81,6 +81,7 @@ namespace Isatay
             GlowFx.Ring(at, Vector3.up, 0.5f, 5f, glowColor * 3f, 0.8f, thick: true);
             ImpactVfx.Dust(at, 3.5f, 14);
             TopDownCamera.Shake(0.3f);
+            GameAudio.Play(Sfx.BarrierUp, at);
             GameHud.ShowHint(readyHint, 6f);
         }
 
@@ -119,6 +120,7 @@ namespace Isatay
             GlowFx.Ring(start + Vector3.up * 0.1f, Vector3.up, 1f, 6f, glowColor * 3f, 0.7f, thick: true);
             ImpactVfx.Ring(start, 4f, 0.6f);
             TopDownCamera.Shake(0.4f);
+            GameAudio.Play(Sfx.Lift);
 
             float height = Floor03Link.FloorY + Floor03Link.LiftCarTop - start.y; // ровно на место круга причала
             float duration = Mathf.Max(4f, height / speed * 1.4f);

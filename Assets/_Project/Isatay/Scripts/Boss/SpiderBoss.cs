@@ -132,6 +132,7 @@ namespace Isatay
                 legs.Snap();
             ImpactVfx.Dust(transform.position, 2.5f, 12);
             TopDownCamera.Shake(0.4f);
+            GameAudio.Play(Sfx.RamImpact, transform.position, 0.7f, 1.15f);
         }
 
         public void OnWallLeft()
@@ -179,6 +180,7 @@ namespace Isatay
         {
             Vector3 origin = MouthPosition;
             Vector3 dir = (target + Vector3.up * 1f - origin).normalized;
+            GameAudio.Play(Sfx.SlimeSpit, origin, 0.9f, 1.2f);
             for (int i = 0; i < count; i++)
             {
                 float angle = count > 1 ? Mathf.Lerp(-spread * 0.5f, spread * 0.5f, i / (float)(count - 1)) : 0f;
@@ -336,6 +338,7 @@ namespace Isatay
         {
             _roar = duration;
             TopDownCamera.Shake(0.5f);
+            GameAudio.Play(Sfx.SpiderHiss, MouthPosition, 1f, 0.85f);
             ScreenFx.Pulse(radial: 0.12f, chromatic: 0.5f, duration: 0.6f, worldCenter: MouthPosition);
             foreach (var soul in souls)
                 if (soul != null)
@@ -352,6 +355,7 @@ namespace Isatay
                     Vector3 p = transform.position + transform.forward * (attack.forwardOffset + attack.length * 0.6f);
                     ImpactVfx.Dust(p, 1.5f, 8);
                     TopDownCamera.Shake(0.35f);
+                    GameAudio.Play(Sfx.RamImpact, p, 0.55f, 1.35f);
                     break;
                 }
                 case SpiderPose.Slam:
@@ -361,6 +365,7 @@ namespace Isatay
                     ImpactVfx.Dust(p, attack.radius, 24);
                     TopDownCamera.Shake(0.8f);
                     HitFlashVolume.PulseAll(0.4f);
+                    GameAudio.Play(Sfx.RamImpact, p, 1f, 0.95f);
                     break;
                 }
                 case SpiderPose.Leap:
@@ -371,6 +376,7 @@ namespace Isatay
                     ImpactVfx.Ring(p, attack.radius * 1.6f, 0.3f);
                     ImpactVfx.Dust(p, attack.radius, 30);
                     TopDownCamera.Shake(1f);
+                    GameAudio.Play(Sfx.RamImpact, p, 1f, 0.8f);
                     ScreenFx.Pulse(radial: 0.2f, chromatic: 0.6f, white: 0.15f, duration: 0.7f, worldCenter: p);
                     if (legs != null)
                         legs.Snap();
@@ -378,9 +384,12 @@ namespace Isatay
                 }
                 case SpiderPose.Spit:
                     ImpactVfx.Hit(MouthPosition, transform.forward, new Color(0.9f, 0.92f, 0.95f), 10);
+                    GameAudio.Play(Sfx.SlimeSpit, MouthPosition, 1f, 1.1f);
                     break;
                 case SpiderPose.Burst:
                     _glassBoost = 3f;
+                    GameAudio.Play(Sfx.SlimeSpit, AbdomenCenter, 1f, 0.75f);
+                    GameAudio.Play(Sfx.GhostWhisper, AbdomenCenter, 0.8f);
                     if (soulMotes != null)
                         soulMotes.Emit(30);
                     GlowFx.Ring(AbdomenCenter, Vector3.up, 1f, 9f, glassGlow * 3f, 0.5f);
@@ -471,18 +480,22 @@ namespace Isatay
             _glassBoost = Mathf.Max(_glassBoost, 0.8f);
             ImpactVfx.Hit(MouthPosition, Vector3.up, new Color(0.9f, 0.92f, 0.95f), 10);
             TopDownCamera.Shake(0.2f);
+            GameAudio.Play(Sfx.SlimeSpit, MouthPosition, 0.9f, 0.9f);
         }
 
         public void OnLeapStart()
         {
             ImpactVfx.Dust(transform.position, 4f, 16);
             TopDownCamera.Shake(0.3f);
+            GameAudio.Play(Sfx.Dash, transform.position, 1f, 0.65f);
         }
 
         private void OnPlanted(Vector3 foot)
         {
             if (Random.value < 0.5f)
                 ImpactVfx.Dust(foot, 0.5f, 2);
+            if (!_dying)
+                GameAudio.Play(Sfx.SpiderSkitter, foot, 0.8f);
         }
 
         private void OnDefeated()
@@ -762,6 +775,7 @@ namespace Isatay
                 legs.ClearOverrides();
 
             TopDownCamera.Shake(0.7f);
+            GameAudio.Play(Sfx.SpiderHiss, MouthPosition, 1f, 0.6f);
             ScreenFx.Pulse(radial: 0.2f, chromatic: 0.8f, white: 0.08f, duration: 1f, worldCenter: AbdomenCenter);
             foreach (var soul in souls)
                 if (soul != null)
@@ -783,6 +797,7 @@ namespace Isatay
             ImpactVfx.Ring(transform.position, 7f, 0.4f);
             ImpactVfx.Dust(transform.position, 6f, 30);
             TopDownCamera.Shake(0.9f);
+            GameAudio.Play(Sfx.RamImpact, transform.position, 1f, 0.7f);
             yield return new WaitForSeconds(0.5f);
 
             // Соты лопаются по кругу — сверху вниз, вперемешку

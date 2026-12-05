@@ -98,6 +98,8 @@ namespace Isatay
 
             Vector3 outward = transform.TransformDirection(outwardLocal).normalized;
             ImpactVfx.Hit(p, outward, new Color(0.55f, 0.95f, 1f), 10);
+            GameAudio.Play(Sfx.EggHatch, p, 0.6f, 1.25f);
+            GameAudio.Play(Sfx.GhostWhisper, p, 0.6f, 1.1f);
             GlowFx.Ring(p, outward, 0.1f, 1.1f, new Color(0.7f, 0.95f, 1f) * 2.5f, 0.35f);
             GlowFx.Star(p, 0.9f, new Color(0.8f, 1f, 1f) * 3f, 0.3f);
 
@@ -176,6 +178,7 @@ namespace Isatay
             Vector3 p = _sprite.position;
             Vector3 outward = transform.TransformDirection(outwardL).normalized;
             ImpactVfx.Hit(p, outward, SoulGlow, 12);
+            GameAudio.Play(Sfx.EggHatch, p, 0.7f, 1.1f);
             GlowFx.Star(p, 1.3f, SoulGlow * 2.2f, 0.32f, spin: 120f, angle: Random.Range(0f, 90f));
             GlowFx.Ring(p, outward, 0.1f, 1.4f, SoulGlow * 2.5f, 0.35f, thick: true);
             GlowFx.Glow(p, 0.9f, SoulGlow * 0.7f, 0.2f);

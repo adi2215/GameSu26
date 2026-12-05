@@ -69,6 +69,7 @@ namespace Isatay
             ImpactVfx.Dust(transform.position, 2.5f, 16);
             ScreenFx.Pulse(radial: 0.25f, chromatic: 0.8f, white: 0.25f, duration: 0.7f, worldCenter: center);
             TopDownCamera.Shake(0.6f);
+            GameAudio.Play(Sfx.StoneCrumble, center, 1f, 0.8f);
 
             if (key != null)
                 key.Drop(center, transform.position);

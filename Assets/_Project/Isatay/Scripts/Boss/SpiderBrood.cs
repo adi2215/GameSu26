@@ -201,6 +201,7 @@ namespace Isatay
             ImpactVfx.Ring(p, 4f, 0.5f);
             ImpactVfx.Dust(p, 4f, 24);
             TopDownCamera.Shake(0.8f);
+            GameAudio.Play(Sfx.RamImpact, p, 1f, 0.85f);
             // Не бьёт — только отталкивает, если героиня стоит в точке приземления
             if (_player != null)
             {
@@ -239,6 +240,7 @@ namespace Isatay
             Vector3 from = _spider.AbdomenCenter;
             Vector3 center = _spider.ArenaCenter;
             float radius = _spider.WallRadius - 2.5f;
+            GameAudio.Play(Sfx.EggHatch, from);
             // Падают вокруг героини, но не прямо на неё
             Vector3 around = _player != null ? _player.transform.position : center;
             Vector2 r = Random.insideUnitCircle.normalized * Random.Range(4f, 8f);

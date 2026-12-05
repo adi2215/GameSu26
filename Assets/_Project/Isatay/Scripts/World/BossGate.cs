@@ -53,6 +53,8 @@ namespace Isatay
             if (_opened)
                 return;
             _opened = true;
+            if (show)
+                GameAudio.Play(Sfx.BarrierDown, transform.position);
 
             if (gate != null)
                 gate.Open();

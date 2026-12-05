@@ -155,6 +155,7 @@ namespace Isatay
             boss.transform.rotation = facing;
             _thread.enabled = false;
             GlowFx.Star(boss.transform.position + Vector3.up * 5f, 1.2f, Color.white * 2f, 0.25f);
+            GameAudio.Play(Sfx.SwordFall, boss.transform.position, 1f, 0.8f);
 
             time = 0f;
             const float drop = 0.28f;
@@ -171,6 +172,7 @@ namespace Isatay
             ScreenFx.Pulse(radial: 0.25f, split: 10f, chromatic: 0.8f, motion: 0.6f, white: 0.3f, duration: 1.1f, worldCenter: land);
             HitFlashVolume.PulseAll(0.8f);
             TopDownCamera.Shake(0.9f);
+            GameAudio.Play(Sfx.RamImpact, land, 1f, 0.75f);
             ImpactVfx.Ring(land, 6f, 0.7f);
             ImpactVfx.Ring(land, 10f, 0.3f);
             ImpactVfx.Dust(land, 6f, 36);
